@@ -4368,6 +4368,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "password": str(configuration.get("password") or ""),
         }
 
+    @app.get(
+        API + "/sources/{source_id}/device-credentials",
+        tags=["Sources"],
+        dependencies=[Depends(authenticated)],
+        include_in_schema=False,
+    )
+    def kodi_mariadb_device_credentials(
+        source_id: str, response: Response, principal: Principal = Depends(authenticated)
+    ):
+        """Admin-only MariaDB password sync, like the Kodi player credentials.
+
+        Lets a paired iPhone/iPad read MyVideos directly (standalone fallback,
+        Kodi playback state) while this server is unreachable. Never cached.
+        """
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
+        if principal.role != "admin":
+            raise HTTPException(403, "MariaDB credentials require administrator access.")
+        source = store.source(source_id, private=True)
+        if not source or source["type"] != "kodi":
+            raise HTTPException(404, "Unknown Kodi MariaDB source.")
+        configuration = source["config"]
+        return {
+            "source_id": source_id,
+            "username": str(configuration.get("username") or ""),
+            "password": str(configuration.get("password") or ""),
+        }
+
     @app.post(
         API + "/players",
         response_model=PlayerView,

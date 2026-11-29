@@ -12,7 +12,10 @@ force the app to show an update-required screen before reading the catalogue.
 # Public schema/DTO revision, independent of the backwards-compatibility
 # contract negotiated by iOS. Increment on every data-model change; the
 # server's version identifier includes the model revision automatically.
-DATA_MODEL_VERSION = 16
+# Model 17: dated personal watched marks (personal.watched_at) superseded by
+# newer Kodi playback, Kodi resume points taking precedence over play counts,
+# and admin-only MariaDB device credentials for paired clients.
+DATA_MODEL_VERSION = 17
 
 # Contract 2 requires the bounded rich-detail batch endpoint used by iOS.
 # Keep contract 1 available for older installed app versions.

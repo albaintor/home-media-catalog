@@ -285,6 +285,12 @@ def import_backup(store, document: object) -> tuple[list[str], list[str]]:
                     )
                 ),
             )
+            # Backups older than data model 17 carry work states computed with
+            # the previous playback rules: recompute them in this transaction,
+            # after the search indexes exist (a rebuild replaces their rows).
+            from .store import Store
+
+            Store.apply_playback_precedence(conn)
             if conn.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValueError("Backup contains broken media or list references.")
             new_lists = [row["id"] for row in conn.execute("SELECT id FROM lists")]

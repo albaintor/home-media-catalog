@@ -202,3 +202,45 @@ def test_backup_limit_and_bounded_upload(client, admin, monkeypatch):
         "/api/v1/backup", headers=headers, content=iter([b" " * 20, b" " * 20])
     )
     assert response.status_code == 413
+
+
+def test_backup_keeps_dated_watch_marks_and_recomputes_older_backups(client, admin):
+    """Model 17: watched_at survives a round trip; pre-17 states are recomputed."""
+    store = client.app.state.store
+    kodi = store.save_source({"name": "Kodi", "type": "kodi", "config": {}})
+    store.apply_snapshot(kodi["id"], [
+        Record("movie:1", "movie", "Forgotten Island", watched=True, play_count=1,
+               resume_seconds=6164.0, total_seconds=6767.0,
+               last_played="2026-01-10T20:00:00"),
+    ])
+    work_id = store.media(q="Forgotten")["items"][0]["id"]
+    store.update_personal(work_id, {"watched": False})
+
+    document = client.get("/api/v1/backup", headers=admin).json()
+    personal = next(r for r in document["tables"]["personal"] if r["work_id"] == work_id)
+    assert personal["watched_at"]
+    assert client.post("/api/v1/backup", headers=admin, json=document).status_code == 200
+    with store.connect() as conn:
+        assert conn.execute(
+            "SELECT watched_at FROM personal WHERE work_id=?", (work_id,)
+        ).fetchone()[0] == personal["watched_at"]
+    # The dated mark is newer than Kodi's playback: it still wins.
+    assert store.media(q="Forgotten")["items"][0]["watch_status"] == "unwatched"
+
+    # An older backup: undated mark, states computed by the previous rules.
+    older = deepcopy(document)
+    for row in older["tables"]["personal"]:
+        row.pop("watched_at", None)
+    older["tables"]["catalogue_meta"] = [
+        r for r in older["tables"]["catalogue_meta"]
+        if r["key"] != "kodi_playback_precedence_v1"
+    ]
+    assert client.post("/api/v1/backup", headers=admin, json=older).status_code == 200
+    item = store.media(q="Forgotten")["items"][0]
+    assert item["watch_status"] == "in_progress"
+    assert item["resume_seconds"] == 6164.0
+    # Search indexes stay consistent after the recompute (no duplicate rows).
+    with store.connect() as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM works_fts WHERE work_id=?", (work_id,)
+        ).fetchone()[0] == 1
