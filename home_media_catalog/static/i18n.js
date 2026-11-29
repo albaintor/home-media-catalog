@@ -396,6 +396,7 @@ const EN = {
   "+ Ajouter à une liste": "+ Add to a list",
   "Listes :": "Lists:",
   "Synopsis non renseigné.": "No synopsis available.",
+  "Ajouter des notes": "Add notes",
   "ÉPISODES KODI": "KODI EPISODES",
   "FICHIERS & ÉDITIONS": "FILES & EDITIONS",
   "Chargement…": "Loading…",

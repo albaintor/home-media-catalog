@@ -103,6 +103,7 @@ class MediaMetadataInput(StrictModel):
     genres: list[str] | None = Field(default=None, max_length=100)
     country: str | None = Field(default=None, max_length=300)
     studios: list[str] | None = Field(default=None, max_length=100)
+    notes: str | None = Field(default=None, max_length=5000)
     poster_jpeg: str | None = Field(default=None, max_length=1400000)
 
 
@@ -560,6 +561,7 @@ class MediaDetail(MediaSummary):
     has_custom_poster: bool = False
     country: str | None = None
     studios: list[str] = Field(default_factory=list)
+    notes: str | None = None
     identifiers: dict[str, list[str]]
     editions: list[EditionView]
     cast: list[CastMember] = Field(default_factory=list)

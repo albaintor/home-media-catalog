@@ -653,6 +653,15 @@ def test_advanced_metadata_hdr_and_source_conversion(store):
     assert "Dolby Vision" in detail["formats"]
 
 
+def test_media_notes_are_saved_and_cleared(store):
+    work_id = store.save_internal_media(entry())["id"]
+    assert store.detail(work_id)["notes"] is None
+    store.update_media_metadata(work_id, {"notes": "  Lent to Paul.\nBonus disc missing.  "})
+    assert store.detail(work_id)["notes"] == "Lent to Paul.\nBonus disc missing."
+    store.update_media_metadata(work_id, {"notes": ""})
+    assert store.detail(work_id)["notes"] is None
+
+
 def test_photographed_cover_overrides_tmdb_and_survives_enrichment(store):
     first = store.save_internal_media(entry(poster_path="/provider.jpg"))
     work_id = first["id"]

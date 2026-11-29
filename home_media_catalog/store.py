@@ -1278,7 +1278,7 @@ class Store:
                 raise ValueError("Only movies and series can be edited.")
             payload = self._editor_payload(conn, work_id)
             overrides = dict(payload.get("metadata_overrides") or {})
-            for key in ("original_title", "year", "runtime_minutes", "plot", "genres", "country", "studios"):
+            for key in ("original_title", "year", "runtime_minutes", "plot", "genres", "country", "studios", "notes"):
                 if key not in changes:
                     continue
                 value = changes[key]
@@ -3978,6 +3978,7 @@ class Store:
             "studios": (editor.get("metadata_overrides") or {}).get("studios",
                 list(dict.fromkeys(s for e in editions for s in
                      (e["metadata"].get("studios") or []) if isinstance(s, str)))) or [],
+            "notes": (editor.get("metadata_overrides") or {}).get("notes") or None,
             "identifiers": dict(ids),
             "has_custom_poster": any(
                 isinstance(p, str) and p.startswith("hmc-poster://")
