@@ -236,3 +236,20 @@ def test_mark_newer_than_kodi_playback_still_wins(tmp_path):
     item = store.media(kind="movie")["items"][0]
     assert item["watch_status"] == "unwatched"
     assert item["resume_seconds"] == 0
+
+
+def test_startup_applies_playback_rules_to_unchanged_kodi_works(tmp_path):
+    """A Kodi sync only rebuilds changed records: upgrade rebuilds once."""
+    store, work_id = _kodi_movie(tmp_path)
+    with store.connect() as conn:
+        conn.execute("INSERT INTO personal(work_id,watched) VALUES(?,0)", (work_id,))
+        # State written by an older release, before the new precedence rules.
+        conn.execute(
+            "UPDATE works SET watch_status='unwatched',resume_seconds=0 WHERE id=?",
+            (work_id,),
+        )
+        conn.execute("DELETE FROM catalogue_meta WHERE key='kodi_playback_precedence_v1'")
+    store.initialize()
+    item = store.media(kind="movie")["items"][0]
+    assert item["watch_status"] == "in_progress"
+    assert item["resume_seconds"] == 6164.0

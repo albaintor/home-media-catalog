@@ -487,6 +487,27 @@ class Store:
                     "INSERT INTO catalogue_meta(key,value) VALUES('uhd_disc_formats_v1',?)",
                     (now(),),
                 )
+            # Playback precedence rules changed (Kodi resume point over play
+            # count, Kodi playback over an older watched mark). Unchanged Kodi
+            # records are not rebuilt by a sync: apply the rules once here.
+            if not conn.execute(
+                "SELECT 1 FROM catalogue_meta WHERE key='kodi_playback_precedence_v1'"
+            ).fetchone():
+                stale_works = [
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT work_id FROM personal WHERE watched IS NOT NULL "
+                        "UNION SELECT r.work_id FROM records r "
+                        "JOIN sources s ON s.id=r.source_id WHERE s.type='kodi' "
+                        "AND COALESCE(json_extract(r.payload,'$.resume_seconds'),0)>0"
+                    )
+                ]
+                for work_id in stale_works:
+                    self._rebuild(conn, work_id)
+                conn.execute(
+                    "INSERT INTO catalogue_meta(key,value) VALUES('kodi_playback_precedence_v1',?)",
+                    (now(),),
+                )
         self.path.chmod(0o600)
 
 
