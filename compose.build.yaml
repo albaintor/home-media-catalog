@@ -1,0 +1,7 @@
+# Optional local build, for development or offline registry access.
+# docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  library:
+    image: ${HOME_MEDIA_CATALOG_IMAGE:-home-media-catalog:local}
+    build:
+      context: .

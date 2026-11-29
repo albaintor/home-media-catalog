@@ -26,7 +26,8 @@ mkdir -p data
 sudo chown 1000:1000 data
 chmod 700 data
 chmod 600 .env
-docker compose up -d --build
+docker compose pull
+docker compose up -d --no-build
 ```
 
 On Linux, adjust `PUID`/`PGID` and the directory owner to match the host's account as needed. The `chown`/`chmod` commands above are Linux examples; on Docker Desktop, adapt permissions and directory sharing to macOS or Windows. Open `http://SERVER_IP:8099` and enter `API_TOKEN`. Under **Settings**, add a Kodi source and/or import a CLZ XML export. Kodi checks whether a source needs automatic refresh when the web site or iOS app is opened, subject to a 24-hour successful-import interval and failed-attempt cooldown. JSON-RPC is preferred, with optional MariaDB fallback. The empty-catalogue bootstrap can import a new source once. There is no recurring background scheduler; manually selecting **Synchronize** or **Scan Kodi** remains possible. A new CLZ export only replaces records belonging to the selected CLZ collection.
@@ -45,7 +46,9 @@ For access from outside your LAN, use HTTPS through a reverse proxy or a VPN. Th
 
 ## Updating an existing installation
 
-`rebuild.sh` fetches `main` using `git pull --ff-only`, builds the image using host networking for Python package installation, and recreates the `library` service while retaining `compose.dns.yaml` and DNS settings in `.env`. It waits up to 120 seconds for the container health check and prints logs if startup fails.
+The default image is `ghcr.io/albaintor/home-media-catalog:latest` (Linux AMD64 and ARM64). GitHub Actions builds and tests both architectures and publishes the multiarchitecture image after the main-branch checks pass. The package must be public for anonymous pulls; if it is private, authenticate Docker with a GitHub token with `read:packages`. `latest` may lag behind Git until checks and publication complete. Set `HOME_MEDIA_CATALOG_IMAGE` in `.env` to a published `sha-<full-commit-sha>` tag or digest to pin a deployment.
+
+`rebuild.sh` fetches `main` using `git pull --ff-only`, pulls the published image, and recreates the `library` service while retaining `compose.dns.yaml`, host networking selection, and DNS settings in `.env`. It waits up to 120 seconds for the container health check and prints logs if startup fails.
 
 ```bash
 # First time, to retrieve the update script:
@@ -54,13 +57,25 @@ git pull --ff-only
 sh ./rebuild.sh
 ```
 
-Run the script as the user who owns the repository; it automatically invokes `sudo` for Docker if needed. Do not run the entire script with `sudo`, which could change Git file ownership. The `.env` file and `data/` directory are preserved. Git conflicts or build failures stop the script before it recreates the container. It does not run `down`, reset Git, or delete data or images. The script uses the Compose files described above; add any additional files your installation needs to `compose_run`.
+Run the script as the user who owns the repository; it automatically invokes `sudo` for Docker if needed. Do not run the entire script with `sudo`, which could change Git file ownership. The `.env` file and `data/` directory are preserved. Git conflicts or pull/build failures stop the script before it recreates the container. It does not run `down`, reset Git, or delete data or images. The script respects your existing `COMPOSE_FILE`. Remove any local-build override (`compose.build.yaml` or `compose.build-host.yaml`) from that selection when switching to registry updates.
+
+On Synology Container Manager, refresh the project YAML from the updated checkout (or replace `build: .` and `image: home-media-catalog:local` with `image: ghcr.io/albaintor/home-media-catalog:latest` in a manually managed project). Download the updated image and recreate the existing project without deleting its data. The first switch downloads a complete image; subsequent updates reuse unchanged layers.
+
+### Optional local builds
+
+To build from source instead, run `sh ./rebuild.sh --local`. It uses the local image tag and host networking during the build. For a manual local Compose build, use:
+
+```bash
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+```
+
+For host networking, substitute `compose.host.yaml` for `compose.yaml`; include your DNS override if used. To persist the local mode for manual Compose commands, include `compose.build.yaml` in `COMPOSE_FILE` or set `HOME_MEDIA_CATALOG_IMAGE=home-media-catalog:local` and build that tag separately.
 
 Public HTTP(S) posters are downloaded and cached. SMB/NFS images or local file paths must be mounted read-only and declared in `ARTWORK_MOUNTS`; see [the data model and artwork documentation](model.md). Unavailable posters display a readable placeholder.
 
 ## Network access and troubleshooting
 
-The standard `compose.yaml` uses Docker bridge networking. `compose.host.yaml` provides an optional **Linux-only** host-networking setup, often useful when preserving the caller IP address for LAN authentication or Bonjour. `compose.dns.yaml` and `compose.build-host.yaml` are optional troubleshooting overrides.
+The standard `compose.yaml` uses Docker bridge networking. `compose.host.yaml` provides an optional **Linux-only** host-networking setup, often useful when preserving the caller IP address for LAN authentication or Bonjour. `compose.dns.yaml`, `compose.build.yaml` (local build) and `compose.build-host.yaml` (local build with host DNS) are optional overrides.
 
 ## Container name
 
@@ -105,7 +120,7 @@ On a Linux Docker host (including a Synology NAS), try building with host networ
 
 ```bash
 sudo docker build --network=host -t home-media-catalog:local .
-sudo docker compose up -d --no-build
+sudo env HOME_MEDIA_CATALOG_IMAGE=home-media-catalog:local docker compose up -d --no-build
 ```
 
 The first command uses host networking while building the image. The second starts the previously built image using the service networking defined in `compose.yaml`.
@@ -140,7 +155,7 @@ git pull --ff-only
 sudo docker compose -f compose.yaml -f compose.dns.yaml up -d --no-build --force-recreate library
 ```
 
-It uses `1.1.1.1` and `8.8.8.8` by default. To use your router/resolver and preserve local hostname resolution, set `DNS_PRIMARY` and `DNS_SECONDARY` in `.env`. Keep `-f compose.dns.yaml` in future `up`/recreate commands so this configuration is retained. You can also combine it with `compose.build-host.yaml` for rebuilds.
+It uses `1.1.1.1` and `8.8.8.8` by default. To use your router/resolver and preserve local hostname resolution, set `DNS_PRIMARY` and `DNS_SECONDARY` in `.env`. Keep `-f compose.dns.yaml` in future `up`/recreate commands so this configuration is retained. For local rebuilds, you can also combine it with `compose.build-host.yaml`.
 
 Test a real URL from your CLZ export inside the container:
 

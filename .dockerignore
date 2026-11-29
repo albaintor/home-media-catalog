@@ -10,3 +10,10 @@ data
 tests
 docs
 examples
+
+.github
+**/__pycache__
+**/*.py[cod]
+.mypy_cache
+.coverage
+htmlcov
