@@ -2,7 +2,9 @@
 # Set COMPOSE_FILE=compose.host.yaml:compose.dns.yaml in .env.
 services:
   library:
-    image: ${HOME_MEDIA_CATALOG_IMAGE:-ghcr.io/albaintor/home-media-catalog:latest}
+    # Local builds (including Synology Container Manager) use this tag.
+    build: .
+    image: ${HOME_MEDIA_CATALOG_IMAGE:-home-media-catalog:local}
     container_name: ${HOME_MEDIA_CATALOG_CONTAINER_NAME:-${KODI_LIBRARY_CONTAINER_NAME:-home-media-catalog}}
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"

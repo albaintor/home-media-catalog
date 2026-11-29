@@ -54,18 +54,34 @@ main() {
     printf '\nRécupération de la dernière version…\n'
     git pull --ff-only
 
+    if [ "$local_build" -eq 0 ]; then
+        configured_image=$(compose_run config --images)
+        if [ "$configured_image" = "home-media-catalog:local" ]; then
+            # Pull only the image matching this checkout. A latest tag may
+            # still point at an older release, or not exist yet.
+            HOME_MEDIA_CATALOG_IMAGE="ghcr.io/albaintor/home-media-catalog:sha-$(git rev-parse HEAD)"
+            export HOME_MEDIA_CATALOG_IMAGE
+            printf '\nRecherche de l’image publiée pour ce commit…\n'
+            if ! docker_run pull "$HOME_MEDIA_CATALOG_IMAGE"; then
+                printf '\nImage publiée indisponible : construction locale.\n'
+                local_build=1
+            fi
+        else
+            # Explicit image/tag/digest: respect the user's selection.
+            printf '\nTéléchargement de l’image configurée…\n'
+            compose_run pull library
+        fi
+    fi
+
     if [ "$local_build" -eq 1 ]; then
         HOME_MEDIA_CATALOG_IMAGE=home-media-catalog:local
         export HOME_MEDIA_CATALOG_IMAGE
         printf '\nConstruction locale de l’image…\n'
         docker_run build --network=host -t "$HOME_MEDIA_CATALOG_IMAGE" .
-    else
-        printf '\nTéléchargement de l’image publiée…\n'
-        compose_run pull library
     fi
 
     printf '\nRecréation du conteneur…\n'
-    compose_run up -d --no-build --force-recreate library
+    compose_run up -d --no-build --pull never --force-recreate library
     container_id=$(compose_run ps -a -q library)
     if [ -z "$container_id" ]; then
         printf 'Le conteneur library est introuvable.\n' >&2
