@@ -20,6 +20,60 @@ from home_media_catalog.settings import Settings
 from home_media_catalog.store import Store
 
 
+def new_flat_catalogue_page(browser, **options):
+    """Test pagination in the ungrouped view, without changing app defaults."""
+    page = browser.new_page(**options)
+    page.add_init_script("""
+        (() => {
+            const key = 'kodi_library_preferences_v1:' + new URL('.', location.href).pathname;
+            if (!localStorage.getItem(key)) {
+                localStorage.setItem(key, JSON.stringify({
+                    collectionDefaultsVersion: 2, groupBy: '', mergeEquivalentCollections: true
+                }));
+            }
+        })();
+    """)
+    return page
+
+
+def choose_filter(page, control, value):
+    if control == "collection":
+        menu = page.locator("#collection-picker")
+        choices = menu.locator("[data-collection-choice]")
+        target = menu.locator(f'[data-collection-choice="{value}"]')
+    else:
+        menu = page.locator("#multi-" + control)
+        choices = menu.locator("[data-multi-value]")
+        target = menu.locator(f'[data-multi-value="{value}"]')
+    filters = page.locator("#filters-panel")
+    was_open = filters.evaluate("element => element.open")
+    if not was_open:
+        page.locator("#toggle-filters").click()
+    if not menu.evaluate("element => element.open"):
+        menu.locator("summary").click()
+    for selected in choices.all():
+        if selected.get_attribute("aria-pressed") == "true" and (
+            not value or selected.get_attribute("data-multi-value") != value
+            and selected.get_attribute("data-collection-choice") != value
+        ):
+            selected.click()
+    if value and target.get_attribute("aria-pressed") != "true":
+        target.click()
+    if not was_open:
+        page.locator("#toggle-filters").click()
+
+
+def assert_filter(page, control, value):
+    if control == "collection":
+        locator = page.locator(f'[data-collection-choice="{value}"]')
+    elif control in {"source-type", "genre", "watch-status"}:
+        locator = page.locator(f'#multi-{control} [data-multi-value="{value}"]')
+    else:
+        expect(page.locator("#" + control)).to_have_value(value)
+        return
+    expect(locator).to_have_attribute("aria-pressed", "true")
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         data = Path(directory)
@@ -160,7 +214,9 @@ def main():
                     executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"),
                     args=["--no-sandbox", "--disable-dev-shm-usage"],
                 )
-                page = browser.new_page(locale="fr-FR", viewport={"width": 1440, "height": 1000})
+                page = new_flat_catalogue_page(
+                    browser, locale="fr-FR", viewport={"width": 1440, "height": 1000}
+                )
                 errors, requests = [], []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.on(
@@ -194,7 +250,14 @@ def main():
                 )
                 prefix = "http://127.0.0.1:8768/api/ingress/home_media_catalog/"
                 page.goto(prefix, wait_until="domcontentloaded")
-                expect(page.locator(".media-card")).to_have_count(60)
+                try:
+                    expect(page.locator(".media-card")).to_have_count(60)
+                except AssertionError as exc:
+                    raise AssertionError(
+                        f"Catalogue startup: JS errors={errors!r}; "
+                        f"banner={page.locator('#error-banner').text_content()!r}; "
+                        f"requests={requests!r}"
+                    ) from exc
                 expect(page).to_have_title("Home Media Catalog")
                 expect(page.locator(".heading-row h1")).to_have_count(0)
                 expect(page.locator(".heading-row .eyebrow")).to_have_count(0)
@@ -252,7 +315,7 @@ def main():
                 assert len(set(ids)) == 150
                 page.locator("#list-view").click()
                 expect(page.locator(".media-card")).to_have_count(150)
-                page.locator("#genre").select_option("Drame")
+                choose_filter(page, "genre", "Drame")
                 expect(page.locator(".media-card")).to_have_count(60)
                 page.locator("#load-more-trigger").scroll_into_view_if_needed()
                 expect(page.locator(".media-card")).to_have_count(80)
@@ -272,6 +335,7 @@ def main():
 
                 page.route("**/api/v1/media?*", fail_once)
                 page.locator("#reset-filters").click()
+                page.locator("#group-by").select_option("")
                 expect(page.locator(".media-card")).to_have_count(60)
                 page.locator("#load-more-trigger").scroll_into_view_if_needed()
                 expect(page.locator("#load-more")).to_have_text("Réessayer")
@@ -290,7 +354,7 @@ def main():
                 page.route("**/api/v1/media?*", delay_last_page)
                 with page.expect_request("**/api/v1/media?*offset=120*"):
                     page.locator("#load-more-trigger").scroll_into_view_if_needed()
-                page.locator("#genre").select_option("Aventure")
+                choose_filter(page, "genre", "Aventure")
                 expect(page.locator(".media-card")).to_have_count(60)
                 for route in pending:
                     try:
@@ -313,7 +377,10 @@ def main():
                     "sort": "title",
                 }
                 for control, value in selections.items():
-                    page.locator("#" + control).select_option(value)
+                    if control in {"source-type", "genre", "watch-status", "collection"}:
+                        choose_filter(page, control, value)
+                    else:
+                        page.locator("#" + control).select_option(value)
                 page.locator('[data-toggle-format="4K"]').click()
                 page.locator('[data-toggle-format="HDR10+"]').click()
                 page.locator('[data-toggle-format="Dolby Atmos"]').click()
@@ -339,7 +406,7 @@ def main():
                 page.reload(wait_until="domcontentloaded")
                 expect(page.locator(".media-card")).to_have_count(60)
                 for control, value in selections.items():
-                    expect(page.locator("#" + control)).to_have_value(value)
+                    assert_filter(page, control, value)
                 expect(page.locator("#search")).to_have_value("démonstration")
                 expect(page.locator('.format-option[aria-pressed="true"]')).to_have_count(3)
                 assert requests[-1].get("format") == ["4K", "HDR10+", "Dolby Atmos"]
@@ -578,7 +645,7 @@ def main():
                 page.locator('[data-close="lists-dialog"]').click()
                 # Opening the cached film again does not contact TMDB.
                 # It was marked watched above, so clear the persisted unknown-state filter.
-                page.locator("#watch-status").select_option("")
+                choose_filter(page, "watch-status", "")
                 expect(page.locator(".media-card").first).to_contain_text("080")
                 page.locator(".media-card").first.click()
                 expect(page.locator("#detail-dialog")).to_be_visible()
@@ -688,8 +755,8 @@ def main():
                 if screenshots:
                     page.evaluate("scrollTo(0,0)")
                     page.screenshot(path=str(Path(screenshots) / "lists-catalogue-mobile.png"))
-                fallback = browser.new_page(
-                    locale="fr-FR", viewport={"width": 1440, "height": 1000}
+                fallback = new_flat_catalogue_page(
+                    browser,                     locale="fr-FR", viewport={"width": 1440, "height": 1000}
                 )
                 fallback.add_init_script("delete window.IntersectionObserver")
                 fallback.goto(prefix, wait_until="domcontentloaded")
@@ -699,8 +766,8 @@ def main():
                 # Missing configuration leaves explicit actions in the film sheet.
                 settings.tmdb_api_token = ""
                 store.delete_player(player["id"])
-                unconfigured = browser.new_page(
-                    locale="fr-FR", viewport={"width": 390, "height": 844}
+                unconfigured = new_flat_catalogue_page(
+                    browser,                     locale="fr-FR", viewport={"width": 390, "height": 844}
                 )
                 unconfigured.goto(prefix, wait_until="domcontentloaded")
                 expect(unconfigured.locator("#filters")).to_be_hidden()
@@ -726,7 +793,7 @@ def main():
                 expect(unconfigured.locator("#connection-content")).to_contain_text(
                     "TMDB_API_TOKEN"
                 )
-                reader = browser.new_page(locale="fr-FR", viewport={"width": 390, "height": 844})
+                reader = new_flat_catalogue_page(browser, locale="fr-FR", viewport={"width": 390, "height": 844})
                 reader.route(
                     "**/auth/session",
                     lambda route: route.fulfill(
@@ -747,7 +814,7 @@ def main():
                 expect(reader.locator("#lists-content")).to_contain_text("Accès en lecture seule")
                 expect(reader.locator("#new-list-form")).to_have_count(0)
                 # English follows browser language, including async-rendered text.
-                english = browser.new_page(locale="en-US", viewport={"width": 1150, "height": 800})
+                english = new_flat_catalogue_page(browser, locale="en-US", viewport={"width": 1150, "height": 800})
                 english_errors = []
                 english.on("pageerror", lambda error: english_errors.append(str(error)))
                 english.goto(prefix, wait_until="domcontentloaded")

@@ -70,7 +70,15 @@ def main():
                 page.reload(wait_until="networkidle")
                 for provider in ("filmotech", "mymovies"):
                     page.locator("#toggle-filters").click()
-                    page.locator("#source-type").select_option(provider)
+                    menu = page.locator("#multi-source-type")
+                    if not menu.evaluate("element => element.open"):
+                        menu.locator("summary").click()
+                    for choice in menu.locator('[aria-pressed="true"]').all():
+                        if choice.get_attribute("data-multi-value") != provider:
+                            choice.click()
+                    target = menu.locator(f'[data-multi-value="{provider}"]')
+                    if target.get_attribute("aria-pressed") != "true":
+                        target.click()
                     expect(page.locator(".media-card")).to_have_count(1)
                     page.locator(".media-card").first.click()
                     expect(
