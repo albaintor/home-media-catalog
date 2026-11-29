@@ -487,6 +487,29 @@ class Store:
                     "INSERT INTO catalogue_meta(key,value) VALUES('uhd_disc_formats_v1',?)",
                     (now(),),
                 )
+            # Repair legacy parent IDs left in record JSON after a series was
+            # deleted or merged. The relational FK was cleared automatically,
+            # but rebuilding an episode used to restore the obsolete ID.
+            if not conn.execute(
+                "SELECT 1 FROM catalogue_meta WHERE key='episode_parent_repair_v1'"
+            ).fetchone():
+                stale_parents = [
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT DISTINCT r.work_id FROM records r "
+                        "JOIN works w ON w.id=r.work_id "
+                        "LEFT JOIN works p ON p.id=json_extract(r.payload,'$.parent_id') "
+                        "WHERE w.kind='episode' "
+                        "AND json_extract(r.payload,'$.parent_id') IS NOT NULL "
+                        "AND (p.id IS NULL OR p.kind!='tvshow')"
+                    )
+                ]
+                for work_id in stale_parents:
+                    self._rebuild(conn, work_id)
+                conn.execute(
+                    "INSERT INTO catalogue_meta(key,value) VALUES('episode_parent_repair_v1',?)",
+                    (now(),),
+                )
             self.apply_playback_precedence(conn)
         self.path.chmod(0o600)
 
@@ -1018,7 +1041,12 @@ class Store:
         The UUID belongs to the edition, never the TMDB work. Retrying the same
         POST is a no-op; physical editions of one film share a catalogue work.
         """
-        from .internal_catalog import physical_season_in_title, valid_barcode, canonical_gtin, edition_gtin
+        from .internal_catalog import (
+            canonical_gtin,
+            edition_gtin,
+            physical_season_in_title,
+            valid_barcode,
+        )
         from .media_formats import merge_disc_formats
 
         barcode = data.get("barcode")
@@ -1642,7 +1670,7 @@ class Store:
                                  (row["work_id"], now()))
             else:
                 payload = json.loads(row["payload"])
-            from .media_formats import merge_disc_formats, DISC_TECHNICAL_GROUPS
+            from .media_formats import DISC_TECHNICAL_GROUPS, merge_disc_formats
             editor = self._editor_payload(conn, row["work_id"])
             overrides = editor.get("edition_hdr_overrides") or {}
             previous_formats = payload.get("formats", [])
@@ -2213,6 +2241,17 @@ class Store:
                     (keep, encode(merged_enrichment), timestamp),
                 )
             conn.execute("UPDATE records SET work_id=? WHERE work_id=?", (keep, drop))
+            # Parent IDs in edition JSON are not covered by SQLite's FK actions.
+            # Preserve links to the surviving series before deleting the loser.
+            if conn.execute(
+                "SELECT 1 FROM works WHERE id=? AND kind='tvshow'", (keep,)
+            ).fetchone():
+                conn.execute(
+                    "UPDATE records SET payload=json_set(payload,'$.parent_id',?) "
+                    "WHERE json_extract(payload,'$.parent_id')=?",
+                    (keep, drop),
+                )
+                conn.execute("UPDATE works SET parent_id=? WHERE parent_id=?", (keep, drop))
             conn.execute("DELETE FROM identifiers WHERE work_id=?", (drop,))
             conn.execute("DELETE FROM works_fts WHERE work_id=?", (drop,))
             conn.execute("DELETE FROM works_title_fts WHERE work_id=?", (drop,))
@@ -2318,9 +2357,45 @@ class Store:
         )
 
     @staticmethod
+    def _resolve_record_parent(conn: sqlite3.Connection, source_id: str, record: dict):
+        """Resolve an episode's parent from stable source IDs, not a stale FK."""
+        parent_id = record.get("parent_id")
+        if record.get("kind") != "episode":
+            return None
+        parent_key = record.get("parent_key")
+        if isinstance(parent_key, str) and parent_key:
+            parent = conn.execute(
+                "SELECT r.work_id FROM records r JOIN works w ON w.id=r.work_id "
+                "WHERE r.source_id=? AND r.external_key=? AND w.kind='tvshow'",
+                (source_id, parent_key),
+            ).fetchone()
+            if parent:
+                return parent[0]
+        if isinstance(parent_id, str) and conn.execute(
+            "SELECT 1 FROM works WHERE id=? AND kind='tvshow'", (parent_id,)
+        ).fetchone():
+            return parent_id
+        # Reference-only streaming episodes do not necessarily have a source
+        # parent key; their stable TMDB series ID can recover a merged parent.
+        metadata = record.get("metadata") or {}
+        tmdb_id = metadata.get("streaming_parent_tmdb")
+        if isinstance(tmdb_id, (str, int)) and str(tmdb_id).isdecimal():
+            matches = conn.execute(
+                "SELECT DISTINCT i.work_id FROM identifiers i "
+                "JOIN works w ON w.id=i.work_id WHERE w.kind='tvshow' "
+                "AND i.kind='tvshow' AND i.namespace='tmdb' AND i.value=? LIMIT 2",
+                (str(tmdb_id),),
+            ).fetchall()
+            if len(matches) == 1:
+                return matches[0][0]
+        # A missing or ambiguous parent must not prevent startup. Keep the
+        # episode and its original source metadata so a later import can link it.
+        return None
+
+    @staticmethod
     def _rebuild(conn: sqlite3.Connection, work_id: str) -> None:
         rows = conn.execute(
-            "SELECT r.id,r.payload,s.type FROM records r JOIN sources s ON s.id=r.source_id WHERE r.work_id=?",
+            "SELECT r.id,r.source_id,r.payload,s.type FROM records r JOIN sources s ON s.id=r.source_id WHERE r.work_id=?",
             (work_id,),
         ).fetchall()
         conn.execute("DELETE FROM identifiers WHERE work_id=?", (work_id,))
@@ -2337,6 +2412,16 @@ class Store:
         entries = []
         for row in rows:
             record = json.loads(row["payload"])
+            if record.get("kind") == "episode" or record.get("parent_id") is not None:
+                parent_id = Store._resolve_record_parent(conn, row["source_id"], record)
+                if parent_id is not None and parent_id != record.get("parent_id"):
+                    # Persist only a positively resolved replacement. No touch of
+                    # personal timestamps or source fields; never discard an episode.
+                    conn.execute(
+                        "UPDATE records SET payload=json_set(payload,'$.parent_id',?) WHERE id=?",
+                        (parent_id, row["id"]),
+                    )
+                record["parent_id"] = parent_id
             record["formats"] = Store._edition_formats(
                 record.get("formats", []), hdr_overrides.get(row["id"]), format_overrides.get(row["id"])
             )

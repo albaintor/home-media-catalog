@@ -6,6 +6,17 @@ main() {
     repo_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
     cd "$repo_dir"
 
+    local_build=0
+    case "${1:-}" in
+        "") ;;
+        --local) local_build=1 ;;
+        *) printf 'Usage : %s [--local]\n' "$0" >&2; exit 2 ;;
+    esac
+    if [ "$#" -gt 1 ]; then
+        printf 'Usage : %s [--local]\n' "$0" >&2
+        exit 2
+    fi
+
     for tool in git docker; do
         if ! command -v "$tool" >/dev/null 2>&1; then
             printf 'Commande manquante : %s\n' "$tool" >&2
@@ -43,8 +54,15 @@ main() {
     printf '\nRécupération de la dernière version…\n'
     git pull --ff-only
 
-    printf '\nConstruction de l’image…\n'
-    docker_run build --network=host -t home-media-catalog:local .
+    if [ "$local_build" -eq 1 ]; then
+        HOME_MEDIA_CATALOG_IMAGE=home-media-catalog:local
+        export HOME_MEDIA_CATALOG_IMAGE
+        printf '\nConstruction locale de l’image…\n'
+        docker_run build --network=host -t "$HOME_MEDIA_CATALOG_IMAGE" .
+    else
+        printf '\nTéléchargement de l’image publiée…\n'
+        compose_run pull library
+    fi
 
     printf '\nRecréation du conteneur…\n'
     compose_run up -d --no-build --force-recreate library
@@ -85,9 +103,17 @@ docker_run() {
 }
 
 compose_run() {
-    # sudo may filter COMPOSE_FILE, so pass a shell override explicitly when set.
-    if [ "$docker_with_sudo" -eq 1 ] && [ -n "${COMPOSE_FILE:-}" ]; then
-        sudo env COMPOSE_FILE="$COMPOSE_FILE" docker compose "$@"
+    # sudo may filter shell overrides; preserve them without sourcing .env.
+    if [ "$docker_with_sudo" -eq 1 ]; then
+        if [ -n "${COMPOSE_FILE:-}" ] && [ -n "${HOME_MEDIA_CATALOG_IMAGE:-}" ]; then
+            sudo env COMPOSE_FILE="$COMPOSE_FILE" HOME_MEDIA_CATALOG_IMAGE="$HOME_MEDIA_CATALOG_IMAGE" docker compose "$@"
+        elif [ -n "${COMPOSE_FILE:-}" ]; then
+            sudo env COMPOSE_FILE="$COMPOSE_FILE" docker compose "$@"
+        elif [ -n "${HOME_MEDIA_CATALOG_IMAGE:-}" ]; then
+            sudo env HOME_MEDIA_CATALOG_IMAGE="$HOME_MEDIA_CATALOG_IMAGE" docker compose "$@"
+        else
+            sudo docker compose "$@"
+        fi
     else
         docker_run compose "$@"
     fi

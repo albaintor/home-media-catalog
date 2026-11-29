@@ -191,6 +191,7 @@ def test_catalogue_reset_preserves_access_but_clears_catalogue(client, admin):
 
 def test_backup_limit_and_bounded_upload(client, admin, monkeypatch):
     import importlib
+
     from home_media_catalog.backup import MAX_BACKUP_BYTES
 
     assert MAX_BACKUP_BYTES == 512 * 1024 * 1024

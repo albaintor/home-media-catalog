@@ -8,8 +8,8 @@ from typing import Any
 
 from .connectors.base import ConnectorError
 from .connectors.clz import parse_clz
-from .connectors.collection_xml import DEVICE_COLLECTION_TYPES, parse_collection
 from .connectors.collection_files import CSV_TYPES, parse_csv, parse_dvdprofiler
+from .connectors.collection_xml import DEVICE_COLLECTION_TYPES, parse_collection
 from .connectors.kodi import KodiConnector
 from .connectors.kodi_jsonrpc import fetch_kodi_snapshot
 from .connectors.kodi_music import KodiMusicConnector, fetch_kodi_music_snapshot

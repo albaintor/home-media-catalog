@@ -2,8 +2,7 @@
 # Set COMPOSE_FILE=compose.host.yaml:compose.dns.yaml in .env.
 services:
   library:
-    build: .
-    image: home-media-catalog:local
+    image: ${HOME_MEDIA_CATALOG_IMAGE:-ghcr.io/albaintor/home-media-catalog:latest}
     container_name: ${HOME_MEDIA_CATALOG_CONTAINER_NAME:-${KODI_LIBRARY_CONTAINER_NAME:-home-media-catalog}}
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
