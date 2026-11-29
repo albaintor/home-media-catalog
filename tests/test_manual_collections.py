@@ -200,3 +200,39 @@ def test_existing_sqlite_collection_index_is_upgraded_without_losing_data(tmp_pa
         assert connection.execute(
             "SELECT COUNT(*) FROM collections WHERE id='collection-existing'"
         ).fetchone()[0] == 1
+
+
+def test_membership_dates_sort_and_cover_revisions_are_independent(store):
+    _, _, ids = _seed(store)
+    first, second = ids["Film A"], ids["Series B"]
+    collection = store.save_manual_collection("Dated collection")
+    cid = collection["id"]
+    listing = store.save_list({"name": "Dated list", "description": ""})
+    lid = listing["id"]
+    store.add_manual_collection_items(cid, [first, second])
+    store.add_list_items(lid, [first, second])
+    with store.connect() as conn:
+        for table, key, parent in (
+            ("collection_items", "collection_id", cid),
+            ("list_items", "list_id", lid),
+        ):
+            conn.execute(f"UPDATE {table} SET added_at=? WHERE {key}=? AND work_id=?",
+                         ("2025-01-01T00:00:00+00:00", parent, first))
+            conn.execute(f"UPDATE {table} SET added_at=? WHERE {key}=? AND work_id=?",
+                         ("2025-02-01T00:00:00+00:00", parent, second))
+    def media_ids(page):
+        return [item["id"] for item in page["items"]]
+    assert media_ids(store.media(collection_id=cid, sort="membership_added", order="desc")) == [second, first]
+    assert media_ids(store.list_page(lid, sort="membership_added", order="asc")) == [first, second]
+    snapshot = next(x for x in store.collection_index() if x["id"] == cid)
+    assert snapshot["created_at"] and snapshot["updated_at"]
+    assert snapshot["member_added_at"][first].startswith("2025-01")
+    list_snapshot = next(x for x in store.lists() if x["id"] == lid)
+    store.reorder_list(lid, [second, first], list_snapshot["revision"])
+    after = next(x for x in store.lists() if x["id"] == lid)
+    assert after["member_added_at"] == list_snapshot["member_added_at"]
+    with store.connect() as conn:
+        conn.execute("UPDATE collections SET revision=revision+1 WHERE id=?", (cid,))
+        conn.execute("UPDATE collection_items SET added_at=NULL WHERE collection_id=? AND work_id=?", (cid, first))
+    assert next(x for x in store.collection_index() if x["id"] == cid)["updated_at"] == snapshot["updated_at"]
+    assert media_ids(store.media(collection_id=cid, sort="membership_added", order="asc")) == [second, first]

@@ -201,6 +201,24 @@ def import_backup(store, document: object) -> tuple[list[str], list[str]]:
                         [row[name] for name in names],
                     )
 
+            # Restore membership timestamps after insert triggers have run.
+            # Old backups deliberately retain NULL instead of the restore date.
+            for table, keys, fields in (
+                ("list_items", ("list_id", "work_id"), ("added_at",)),
+                ("collection_items", ("collection_id", "work_id"), ("added_at",)),
+                ("lists", ("id",), ("updated_at",)),
+                ("collections", ("id",), ("created_at", "updated_at")),
+            ):
+                if table not in restored:
+                    continue
+                assignments = ",".join(f"{field}=?" for field in fields)
+                predicate = " AND ".join(f"{key}=?" for key in keys)
+                conn.executemany(
+                    f"UPDATE {table} SET {assignments} WHERE {predicate}",
+                    ([row.get(field) for field in fields] + [row[key] for key in keys]
+                     for row in tables[table]),
+                )
+
             # Older schema-v2 backups predate the role-aware search index.
             # Rebuild it from original editions and enrichments instead of
             # silently losing role-based people search after a restore.

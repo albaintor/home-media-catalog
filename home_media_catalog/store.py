@@ -18,7 +18,7 @@ from .connectors.collection_xml import COLLECTION_TYPES, DEVICE_COLLECTION_TYPES
 from .media_formats import AUDIO_FORMAT_LABELS, canonical_format, canonical_source_format
 from .people import category as credit_category
 from .people import person_view, youtube_url
-from .utils import fold, modification_time, now
+from .utils import client_modified_at, fold, modification_time, now
 from .watch_progress import effective_series_status
 
 # Keep at most ten completed/failed writeback events in persistent history.
@@ -3740,7 +3740,7 @@ class Store:
         sort_params = ()
         if sort == "membership_added":
             sort_expression = (
-                "(SELECT ci.added_at FROM collection_items ci "
+                "(SELECT julianday(ci.added_at) FROM collection_items ci "
                 "WHERE ci.work_id=w.id AND ci.collection_id=?)"
             )
             sort_params = (collection_id, collection_id)
@@ -4451,7 +4451,7 @@ class Store:
                 **dict(r),
                 "member_added_at": dict(conn.execute(
                     "SELECT work_id,added_at FROM list_items WHERE list_id=? AND added_at IS NOT NULL", (r["id"],)
-                )),
+                )) if work_id is None else {},
                 "thumbnail": f"/api/v1/lists/{r['id']}/thumbnails/{r['revision']}.png?layout=3",
             }
             for r in conn.execute(
@@ -4503,8 +4503,10 @@ class Store:
                 if not conn.execute("SELECT 1 FROM works WHERE id=?", (work_id,)).fetchone():
                     raise KeyError("Unknown media.")
                 count = conn.execute(
-                    "INSERT OR IGNORE INTO list_items(list_id,work_id,position) VALUES(?,?,COALESCE((SELECT MAX(position)+1 FROM list_items WHERE list_id=?),0))",
-                    (list_id, work_id, list_id),
+                    "INSERT OR IGNORE INTO list_items(list_id,work_id,position,added_at) "
+                    "VALUES(?,?,COALESCE((SELECT MAX(position)+1 FROM list_items WHERE list_id=?),0),?)",
+                    (list_id, work_id, list_id, modification_time() if client_modified_at.get()
+                     else datetime.now(UTC).isoformat(timespec="microseconds")),
                 ).rowcount
             if count:
                 conn.execute("UPDATE lists SET revision=revision+1 WHERE id=?", (list_id,))
@@ -4543,9 +4545,10 @@ class Store:
                     "SELECT COALESCE(MAX(position)+1,0) FROM list_items WHERE list_id=?",
                     (list_id,),
                 ).fetchone()[0]
+                stamp = modification_time() if client_modified_at.get() else datetime.now(UTC).isoformat(timespec="microseconds")
                 conn.executemany(
-                    "INSERT INTO list_items(list_id,work_id,position) VALUES(?,?,?)",
-                    ((list_id, work_id, first + i) for i, work_id in enumerate(pending)),
+                    "INSERT INTO list_items(list_id,work_id,position,added_at) VALUES(?,?,?,?)",
+                    ((list_id, work_id, first + i, stamp) for i, work_id in enumerate(pending)),
                 )
                 conn.execute("UPDATE lists SET revision=revision+1 WHERE id=?", (list_id,))
             return {
@@ -4593,7 +4596,7 @@ class Store:
     def list_page(self, list_id, *, sort="position", order="asc", limit=60, offset=0):
         columns = {
             "position": "i.position",
-            "membership_added": "i.added_at",
+            "membership_added": "julianday(i.added_at)",
             "title": "w.sort_title",
             "year": "w.year",
             "rating": "w.rating",
@@ -4801,10 +4804,11 @@ class Store:
             if len(available) != len(ids):
                 raise ValueError("Collections can contain existing movies and TV shows only.")
             added = 0
+            stamp = modification_time() if client_modified_at.get() else datetime.now(UTC).isoformat(timespec="microseconds")
             for media_id in ids:
                 added += conn.execute(
-                    "INSERT OR IGNORE INTO collection_items(collection_id,work_id) VALUES(?,?)",
-                    (collection_id, media_id),
+                    "INSERT OR IGNORE INTO collection_items(collection_id,work_id,added_at) VALUES(?,?,?)",
+                    (collection_id, media_id, stamp),
                 ).rowcount
             if added:
                 conn.execute(
