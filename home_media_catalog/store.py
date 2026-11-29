@@ -2702,10 +2702,52 @@ class Store:
         return latest
 
     @staticmethod
+    def _kodi_played_at(value: Any) -> datetime | None:
+        """Kodi's last playback as an aware UTC instant.
+
+        Kodi stores lastplayed as a naive time of the Kodi device. It is read
+        in this server's local time zone (Kodi and the catalogue server share
+        the home network and normally the same TZ setting).
+        """
+        if not value:
+            return None
+        try:
+            stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if stamp.tzinfo is None:
+            stamp = stamp.astimezone()
+        return stamp.astimezone(UTC)
+
+    @classmethod
+    def _resume_superseded(cls, resume: dict[str, Any], last_played: Any) -> bool:
+        """True when Kodi itself played the item after this app bookmark."""
+        played = cls._kodi_played_at(last_played)
+        if played is None:
+            return False
+        try:
+            saved = datetime.fromisoformat(str(resume["updated_at"]).replace("Z", "+00:00"))
+        except ValueError:
+            return True
+        if saved.tzinfo is None:
+            saved = saved.replace(tzinfo=UTC)
+        return played > saved
+
+    @classmethod
     def _apply_resume_to_summary(
-        item: dict[str, Any], resume: dict[str, Any] | None
+        cls, item: dict[str, Any], resume: dict[str, Any] | None
     ) -> dict[str, Any]:
-        if resume is None:
+        # Kodi updates lastplayed whenever its own player stops, never when
+        # the app writes a resume through JSON-RPC. A newer Kodi playback
+        # supersedes the app bookmark; its date is the playback revision
+        # that lets clients discard an older on-device bookmark as well.
+        played = (
+            cls._kodi_played_at(item.get("last_played"))
+            if item.get("kind") in ("movie", "episode") else None
+        )
+        if resume is None or (played and cls._resume_superseded(resume, item.get("last_played"))):
+            if played:
+                item["playback_updated_at"] = played.isoformat(timespec="milliseconds")
             return item
         item["resume_seconds"] = resume["position_seconds"]
         item["total_seconds"] = resume["total_seconds"]
@@ -2819,7 +2861,7 @@ class Store:
         if series_ids:
             placeholders = ",".join("?" for _ in series_ids)
             episodes = conn.execute(
-                "SELECT e.parent_id,p.position_seconds,p.total_seconds,p.updated_at"
+                "SELECT e.parent_id,e.last_played,p.position_seconds,p.total_seconds,p.updated_at"
                 " FROM playback_resume p JOIN works e ON e.id=p.work_id"
                 " WHERE e.kind='episode' AND e.watch_status!='watched'"
                 " AND e.parent_id IN (" + placeholders + ")"
@@ -2828,6 +2870,8 @@ class Store:
                 series_ids,
             )
             for episode in episodes:
+                if cls._resume_superseded(dict(episode), episode["last_played"]):
+                    continue
                 series_resumes.setdefault(episode["parent_id"], dict(episode))
         items = []
         for row in rows:
@@ -3870,6 +3914,12 @@ class Store:
             (work_id,),
         ):
             payload = json.loads(record["payload"])
+            # A newer Kodi playback of this file supersedes the app bookmark.
+            kodi_played = self._kodi_played_at(payload.get("last_played"))
+            if record["id"] in saved_resumes and self._resume_superseded(
+                saved_resumes[record["id"]], payload.get("last_played")
+            ):
+                del saved_resumes[record["id"]]
             editions.append(
                 {
                     "id": record["id"],
@@ -3903,7 +3953,10 @@ class Store:
                         "resume_seconds": saved_resumes[record["id"]]["position_seconds"],
                         "total_seconds": saved_resumes[record["id"]]["total_seconds"],
                         "playback_updated_at": saved_resumes[record["id"]]["updated_at"],
-                    } if record["id"] in saved_resumes else {}),
+                    } if record["id"] in saved_resumes else (
+                        {"playback_updated_at": kodi_played.isoformat(timespec="milliseconds")}
+                        if kodi_played else {}
+                    )),
                 }
             )
         # The most recently updated edition determines the summary resume.

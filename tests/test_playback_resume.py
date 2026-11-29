@@ -121,3 +121,61 @@ def test_in_progress_filter_includes_local_resume_without_kodi_scan(tmp_path):
         kind="episode", watch_status="in_progress"
     )["items"]] == ["media1"]
     assert not store.media(kind="episode", watch_status="unwatched")["items"]
+
+
+def _set_kodi_played(store: Store, last_played: str, resume: float) -> None:
+    """Simulate a Kodi re-import after Kodi itself played the episode."""
+    with store.connect() as conn:
+        conn.execute(
+            "UPDATE works SET last_played=?,resume_seconds=?,watch_status='in_progress'"
+            " WHERE id='media1'", (last_played, resume),
+        )
+        for (record_id, raw) in conn.execute("SELECT id,payload FROM records").fetchall():
+            payload = json.loads(raw)
+            if record_id == "edition1":
+                payload["last_played"] = last_played
+                payload["resume_seconds"] = resume
+            conn.execute("UPDATE records SET payload=? WHERE id=?",
+                         (json.dumps(payload), record_id))
+
+
+def test_newer_kodi_playback_supersedes_app_bookmark(tmp_path):
+    store = _catalogue(tmp_path)
+    store.save_playback_resume(
+        "media1", "edition1", 60, 1000, "2026-10-31T09:00:00.000+00:00"
+    )
+    # Naive Kodi times are read in the server's local time zone; one day
+    # later is unambiguously newer whatever that zone is.
+    _set_kodi_played(store, "2026-11-01T09:00:00", 900)
+    detail = store.detail("media1")
+    edition = {e["id"]: e for e in detail["editions"]}["edition1"]
+    assert edition["resume_seconds"] == 900
+    assert detail["resume_seconds"] == 900
+    assert detail["playback_updated_at"] > "2026-10-31T09:00:00.000+00:00"
+    assert edition["playback_updated_at"] == detail["playback_updated_at"]
+
+
+def test_app_bookmark_newer_than_kodi_playback_still_wins(tmp_path):
+    store = _catalogue(tmp_path)
+    _set_kodi_played(store, "2026-10-30T09:00:00", 900)
+    store.save_playback_resume(
+        "media1", "edition1", 60, 1000, "2026-10-31T09:00:00.000+00:00"
+    )
+    detail = store.detail("media1")
+    assert detail["resume_seconds"] == 60
+    assert detail["playback_updated_at"] == "2026-10-31T09:00:00.000+00:00"
+
+
+def test_series_ignores_episode_bookmark_superseded_by_kodi(tmp_path):
+    store = _catalogue(tmp_path)
+    with store.connect() as conn:
+        conn.execute("INSERT INTO works(id,kind,title) VALUES('show1','tvshow','Show')")
+        conn.execute("UPDATE works SET parent_id='show1' WHERE id='media1'")
+    store.save_playback_resume(
+        "media1", "edition1", 250, 1000, "2026-10-31T09:00:00.000+00:00"
+    )
+    assert store.media(kind="tvshow")["items"][0]["watch_status"] == "in_progress"
+    with store.connect() as conn:
+        conn.execute("UPDATE works SET last_played='2026-11-01T09:00:00' WHERE id='media1'")
+    show = store.media(kind="tvshow")["items"][0]
+    assert show.get("playback_updated_at") is None
