@@ -3737,7 +3737,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def list_items(
         list_id: str,
         sort: Literal[
-            "position", "title", "year", "rating", "user_rating", "date_added"
+            "position", "title", "year", "rating", "user_rating", "date_added", "membership_added"
         ] = "position",
         order: Literal["asc", "desc"] = "asc",
         limit: int = Query(60, ge=1, le=200),

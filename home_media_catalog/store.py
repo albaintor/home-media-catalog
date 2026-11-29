@@ -301,6 +301,66 @@ class Store:
                 conn.execute(
                     "ALTER TABLE collections ADD COLUMN is_manual INTEGER NOT NULL DEFAULT 0"
                 )
+            # Membership dates are independent of catalogue dates and cover revisions.
+            # Existing memberships have no recoverable timestamp; leave NULL.
+            for table, columns in (
+                ("lists", ("updated_at",)),
+                ("collections", ("created_at", "updated_at")),
+                ("list_items", ("added_at",)),
+                ("collection_items", ("added_at",)),
+            ):
+                existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+                for column in columns:
+                    if column not in existing:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+            # A timestamp is assigned only on actual membership changes, not
+            # on cover revision bumps or ordinary metadata refreshes.
+            conn.executescript("""
+                CREATE TRIGGER IF NOT EXISTS list_dates_insert AFTER INSERT ON lists
+                BEGIN
+                    UPDATE lists SET updated_at=NEW.created_at WHERE id=NEW.id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS collection_dates_insert AFTER INSERT ON collections
+                BEGIN
+                    UPDATE collections SET created_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=NEW.id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS list_dates_metadata AFTER UPDATE OF name,description ON lists
+                WHEN OLD.name IS NOT NEW.name OR OLD.description IS NOT NEW.description
+                BEGIN
+                    UPDATE lists SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=NEW.id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS collection_dates_metadata AFTER UPDATE OF name ON collections
+                WHEN OLD.name IS NOT NEW.name
+                BEGIN
+                    UPDATE collections SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=NEW.id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS list_dates_add AFTER INSERT ON list_items
+                BEGIN
+                    UPDATE list_items SET added_at=COALESCE(NEW.added_at,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                    WHERE list_id=NEW.list_id AND work_id=NEW.work_id;
+                    UPDATE lists SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=NEW.list_id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS collection_dates_add AFTER INSERT ON collection_items
+                BEGIN
+                    UPDATE collection_items SET added_at=COALESCE(NEW.added_at,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                    WHERE collection_id=NEW.collection_id AND work_id=NEW.work_id;
+                    UPDATE collections SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=NEW.collection_id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS list_dates_remove AFTER DELETE ON list_items
+                BEGIN
+                    UPDATE lists SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=OLD.list_id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS collection_dates_remove AFTER DELETE ON collection_items
+                BEGIN
+                    UPDATE collections SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=OLD.collection_id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS list_dates_reorder AFTER UPDATE OF position ON list_items
+                WHEN OLD.position IS NOT NEW.position
+                BEGIN
+                    UPDATE lists SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=NEW.list_id;
+                END;
+            """)
             # Last user-visible change (edition, metadata, watch status, rating).
             # Never derived from sources, so rebuilds and rescans preserve it.
             if "date_modified" not in {
@@ -665,8 +725,8 @@ class Store:
                                     (current["user_rating"], current["watched"], keep_work),
                                 )
                             conn.execute(
-                                "INSERT OR IGNORE INTO list_items(list_id,work_id,position) "
-                                "SELECT list_id,?,position FROM list_items WHERE work_id=?",
+                                "INSERT OR IGNORE INTO list_items(list_id,work_id,position,added_at) "
+                                "SELECT list_id,?,position,added_at FROM list_items WHERE work_id=?",
                                 (keep_work, drop_work),
                             )
                         conn.execute("DELETE FROM records WHERE id=?", (record["id"],))
@@ -2180,8 +2240,8 @@ class Store:
                 for row in conn.execute("SELECT list_id FROM list_items WHERE work_id=?", (drop,))
             ]
             conn.execute(
-                "INSERT OR IGNORE INTO list_items(list_id,work_id,position) "
-                "SELECT list_id,?,position FROM list_items WHERE work_id=?",
+                "INSERT OR IGNORE INTO list_items(list_id,work_id,position,added_at) "
+                "SELECT list_id,?,position,added_at FROM list_items WHERE work_id=?",
                 (keep, drop),
             )
             if affected_lists:
@@ -2204,8 +2264,8 @@ class Store:
                 )
             # Preserve manual memberships before the losing work ID cascades away.
             conn.execute(
-                "INSERT OR IGNORE INTO collection_items(collection_id,work_id) "
-                "SELECT collection_id,? FROM collection_items WHERE work_id=? "
+                "INSERT OR IGNORE INTO collection_items(collection_id,work_id,added_at) "
+                "SELECT collection_id,?,added_at FROM collection_items WHERE work_id=? "
                 "AND collection_id IN (SELECT id FROM collections WHERE is_manual=1)",
                 (keep, drop),
             )
@@ -3658,6 +3718,7 @@ class Store:
             "popularity": "popularity",
             "last_played": "last_played",
             "date_modified": "date_modified",
+            "membership_added": "membership_added",
             "episode": "episode",
         }
         if (
@@ -3676,6 +3737,13 @@ class Store:
             else "COALESCE(w.date_modified, w.date_added)" if sort == "date_modified"
             else f"w.{fields[sort]}"
         )
+        sort_params = ()
+        if sort == "membership_added":
+            sort_expression = (
+                "(SELECT ci.added_at FROM collection_items ci "
+                "WHERE ci.work_id=w.id AND ci.collection_id=?)"
+            )
+            sort_params = (collection_id, collection_id)
         with self.connect() as conn:
             conn.execute("BEGIN")  # count and page see the same snapshot
             total = conn.execute("SELECT COUNT(*) FROM works w" + where, params).fetchone()[0]
@@ -3683,7 +3751,7 @@ class Store:
                 "SELECT w.* FROM works w"
                 + where
                 + f" ORDER BY ({sort_expression}) IS NULL,{sort_expression} {order},w.id ASC LIMIT ? OFFSET ?",
-                (*params, limit, offset),
+                (*params, *sort_params, limit, offset),
             ).fetchall()
             items = self._summaries_with_sources(conn, rows)
             # An iOS alphabet jump must use the same sort_title as the actual
@@ -4381,6 +4449,9 @@ class Store:
         return [
             {
                 **dict(r),
+                "member_added_at": dict(conn.execute(
+                    "SELECT work_id,added_at FROM list_items WHERE list_id=? AND added_at IS NOT NULL", (r["id"],)
+                )),
                 "thumbnail": f"/api/v1/lists/{r['id']}/thumbnails/{r['revision']}.png?layout=3",
             }
             for r in conn.execute(
@@ -4432,7 +4503,7 @@ class Store:
                 if not conn.execute("SELECT 1 FROM works WHERE id=?", (work_id,)).fetchone():
                     raise KeyError("Unknown media.")
                 count = conn.execute(
-                    "INSERT OR IGNORE INTO list_items VALUES(?,?,COALESCE((SELECT MAX(position)+1 FROM list_items WHERE list_id=?),0))",
+                    "INSERT OR IGNORE INTO list_items(list_id,work_id,position) VALUES(?,?,COALESCE((SELECT MAX(position)+1 FROM list_items WHERE list_id=?),0))",
                     (list_id, work_id, list_id),
                 ).rowcount
             if count:
@@ -4522,6 +4593,7 @@ class Store:
     def list_page(self, list_id, *, sort="position", order="asc", limit=60, offset=0):
         columns = {
             "position": "i.position",
+            "membership_added": "i.added_at",
             "title": "w.sort_title",
             "year": "w.year",
             "rating": "w.rating",
@@ -4590,7 +4662,7 @@ class Store:
                 "SELECT e.collection_id,json_group_array(DISTINCT fm.value) formats_json "
                 "FROM effective_items e JOIN works w ON w.id=e.work_id,"
                 "json_each(w.formats) fm GROUP BY e.collection_id) "
-                "SELECT c.id,c.name,c.revision,c.is_manual,COALESCE(cm.item_count,0) item_count, "
+                "SELECT c.id,c.name,c.revision,c.is_manual,c.created_at,c.updated_at,COALESCE(cm.item_count,0) item_count, "
                 "cm.sole_work_id,cm.average_rating,cm.average_user_rating,"
                 "cm.watched_count,cm.started_count,cs.source_types_json,cf.formats_json, "
                 "CASE WHEN c.is_manual=0 AND EXISTS ("
@@ -4606,6 +4678,13 @@ class Store:
                 "ORDER BY c.is_manual DESC,c.name COLLATE NOCASE,c.id"
             ).fetchall()
             result = [dict(row) for row in rows]
+            membership_dates = {}
+            for row in conn.execute(
+                "SELECT collection_id,work_id,added_at FROM collection_items WHERE added_at IS NOT NULL"
+            ):
+                membership_dates.setdefault(row["collection_id"], {})[row["work_id"]] = row["added_at"]
+            for item in result:
+                item["member_added_at"] = membership_dates.get(item["id"], {})
             missing = conn.execute(
                 "SELECT COUNT(*) FROM works w WHERE w.kind IN ('movie','tvshow') "
                 "AND NOT EXISTS(SELECT 1 FROM collection_items ci WHERE ci.work_id=w.id)"
