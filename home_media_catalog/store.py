@@ -1038,7 +1038,12 @@ class Store:
         The UUID belongs to the edition, never the TMDB work. Retrying the same
         POST is a no-op; physical editions of one film share a catalogue work.
         """
-        from .internal_catalog import physical_season_in_title, valid_barcode, canonical_gtin, edition_gtin
+        from .internal_catalog import (
+            canonical_gtin,
+            edition_gtin,
+            physical_season_in_title,
+            valid_barcode,
+        )
         from .media_formats import merge_disc_formats
 
         barcode = data.get("barcode")
@@ -1662,7 +1667,7 @@ class Store:
                                  (row["work_id"], now()))
             else:
                 payload = json.loads(row["payload"])
-            from .media_formats import merge_disc_formats, DISC_TECHNICAL_GROUPS
+            from .media_formats import DISC_TECHNICAL_GROUPS, merge_disc_formats
             editor = self._editor_payload(conn, row["work_id"])
             overrides = editor.get("edition_hdr_overrides") or {}
             previous_formats = payload.get("formats", [])

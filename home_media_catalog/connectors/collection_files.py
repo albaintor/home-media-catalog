@@ -1,11 +1,12 @@
 """CSV and DVD Profiler imports. Normalize at the same Record boundary as XML."""
+
 import csv
 import io
 import re
 from xml.etree.ElementTree import ParseError
 
-from defusedxml.ElementTree import fromstring
 from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
 
 from .base import ConnectorError, Record
 from .collection_xml import name, value, values, watched_value
@@ -91,10 +92,10 @@ def parse_csv(data, provider, filename):
     tracking = provider in {"imdb", "letterboxd"}
     for row in rows:
         fields = {}
-        for key, val in zip(headers, row):
+        for key, val in zip(headers, row, strict=True):
             if key and val.strip():
                 fields.setdefault(key, val.strip())
-        def get(*keys):
+        def get(*keys, fields=fields):
             return next((fields[k] for k in keys if k in fields), "")
         title = get(*title_keys)
         if not title:

@@ -157,8 +157,8 @@ from .streaming import (
     _merge,
     _mirror_catalogue_episode_edit,
     _mirror_catalogue_personal,
-    _reconcile_streaming_catalogue,
     _reconcile_catalogue_personal,
+    _reconcile_streaming_catalogue,
     _reconcile_watch_progress,
     build_streaming_router,
 )

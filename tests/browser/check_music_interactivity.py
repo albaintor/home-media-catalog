@@ -32,7 +32,9 @@ def main():
     music_js = (root / "music.js").read_text().replace(
         "import { tr, displayLocale } from './i18n.js';",
         "const tr = text => text; const displayLocale = () => 'fr-FR';",
-    ).replace("export function startMusic()", "function startMusic()")
+    ).replace("export function startMusic()", "function startMusic()").replace(
+        "export async function replayRecentMusic(", "async function replayRecentMusic("
+    )
     music_css = (root / "music.css").read_text()
     tiny_png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ"
@@ -73,7 +75,11 @@ def main():
             '<div id="toast" hidden></div>'
         )
         page.add_style_tag(content=music_css)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
         page.add_script_tag(content=music_js + "\nstartMusic();")
+        assert not errors, errors
+        assert page.evaluate("typeof startMusic === 'function'")
 
         # The actual browser URL (not a modal button) navigates libraries.
         page.locator("#music-link").click()
@@ -151,6 +157,7 @@ def main():
         page.go_back()
         page.wait_for_function("location.hash === '#music' && !document.getElementById('music-page').hidden")
         assert not page.locator("#music-page").is_hidden()
+        assert not errors, errors
         browser.close()
 
 
