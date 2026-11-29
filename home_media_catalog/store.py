@@ -307,6 +307,12 @@ class Store:
                 row["name"] for row in conn.execute("PRAGMA table_info(works)")
             }:
                 conn.execute("ALTER TABLE works ADD COLUMN date_modified TEXT")
+            # When the user last marked a work watched/unwatched. A later Kodi
+            # playback supersedes that mark (NULL: mark predating this column).
+            if "watched_at" not in {
+                row["name"] for row in conn.execute("PRAGMA table_info(personal)")
+            }:
+                conn.execute("ALTER TABLE personal ADD COLUMN watched_at TEXT")
             # Music tables are additive and independent from video works.
             from .music import MusicCatalogue
 
@@ -2489,7 +2495,9 @@ class Store:
         if personal:
             if personal["user_rating"] is not None:
                 values["user_rating"] = personal["user_rating"]
-            if personal["watched"] is not None:
+            if personal["watched"] is not None and not Store._mark_superseded(
+                personal["watched_at"], values.get("last_played")
+            ):
                 values["watch_status"] = "watched" if personal["watched"] else "unwatched"
                 values["resume_seconds"] = 0
         # Refreshing catalogue records must not restore the stale bool after
@@ -2723,6 +2731,26 @@ class Store:
         if stamp.tzinfo is None:
             stamp = stamp.astimezone()
         return stamp.astimezone(UTC)
+
+    @classmethod
+    def _mark_superseded(cls, watched_at: Any, last_played: Any) -> bool:
+        """True when Kodi played the work after the user's watched mark.
+
+        Same rule as resume points: the newest playback state wins. A mark
+        without a date predates this column; any Kodi playback then wins.
+        """
+        played = cls._kodi_played_at(last_played)
+        if played is None:
+            return False
+        if not watched_at:
+            return True
+        try:
+            marked = datetime.fromisoformat(str(watched_at).replace("Z", "+00:00"))
+        except ValueError:
+            return True
+        if marked.tzinfo is None:
+            marked = marked.replace(tzinfo=UTC)
+        return played > marked
 
     @classmethod
     def _resume_superseded(cls, resume: dict[str, Any], last_played: Any) -> bool:
@@ -3786,9 +3814,11 @@ class Store:
             ]
             for episode_id in changed_ids:
                 conn.execute(
-                    "INSERT INTO personal(work_id,watched) VALUES(?,?) "
-                    "ON CONFLICT(work_id) DO UPDATE SET watched=excluded.watched",
-                    (episode_id, int(watched)),
+                    "INSERT INTO personal(work_id,watched,watched_at) VALUES(?,?,?) "
+                    "ON CONFLICT(work_id) DO UPDATE SET watched=excluded.watched,"
+                    "watched_at=excluded.watched_at",
+                    (episode_id, int(watched),
+                     datetime.now(UTC).isoformat(timespec="milliseconds")),
                 )
                 self._rebuild(conn, episode_id)
             self._touch(conn, changed_ids)
@@ -4066,6 +4096,11 @@ class Store:
                 if name not in ("user_rating", "watched"):
                     raise ValueError("Unknown personal field.")
                 conn.execute(f"UPDATE personal SET {name}=? WHERE work_id=?", (value, work_id))
+            if "watched" in changes:
+                conn.execute(
+                    "UPDATE personal SET watched_at=? WHERE work_id=?",
+                    (datetime.now(UTC).isoformat(timespec="milliseconds"), work_id),
+                )
             if "user_rating" in changes and changes["user_rating"] is None:
                 # A NULL personal value falls back to the imported source
                 # rating (e.g. Kodi userrating), which would resurrect the

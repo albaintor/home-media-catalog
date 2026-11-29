@@ -202,3 +202,37 @@ def test_kodi_resume_point_wins_over_watched_play_count(tmp_path):
     assert items["Forgotten Island"]["watch_status"] == "in_progress"
     assert items["Forgotten Island"]["resume_seconds"] == 6164.113
     assert items["Finished"]["watch_status"] == "watched"
+
+
+def _kodi_movie(tmp_path, last_played="2026-01-10T20:00:00"):
+    from home_media_catalog.connectors.base import Record
+
+    store = Store(tmp_path / "catalog.db")
+    store.initialize()
+    with store.connect() as conn:
+        conn.execute(
+            "INSERT INTO sources(id,name,type,config) VALUES('kodi1','Kodi','kodi','{}')"
+        )
+    store.apply_snapshot("kodi1", [
+        Record("movie:1", "movie", "Forgotten Island", watched=True, play_count=1,
+               resume_seconds=6164.0, total_seconds=6767.0, last_played=last_played),
+    ])
+    return store, store.media(kind="movie")["items"][0]["id"]
+
+
+def test_undated_legacy_unwatched_mark_yields_to_kodi_playback(tmp_path):
+    store, work_id = _kodi_movie(tmp_path)
+    with store.connect() as conn:
+        conn.execute("INSERT INTO personal(work_id,watched) VALUES(?,0)", (work_id,))
+        store._rebuild(conn, work_id)
+    item = store.media(kind="movie")["items"][0]
+    assert item["watch_status"] == "in_progress"
+    assert item["resume_seconds"] == 6164.0
+
+
+def test_mark_newer_than_kodi_playback_still_wins(tmp_path):
+    store, work_id = _kodi_movie(tmp_path)
+    assert store.update_personal(work_id, {"watched": False})
+    item = store.media(kind="movie")["items"][0]
+    assert item["watch_status"] == "unwatched"
+    assert item["resume_seconds"] == 0

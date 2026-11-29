@@ -12,6 +12,8 @@ services:
     env_file: .env
     environment:
       DATA_DIR: /data
+      # Kodi stores playback dates in its local time: use the same zone.
+      TZ: ${TZ:-UTC}
       LIBRARY_BIND_ADDRESS: "${BIND_ADDRESS:-0.0.0.0}"
       LIBRARY_PORT: "${PORT:-8099}"
       LIBRARY_HTTP_PORT: "${PORT:-8099}"
