@@ -101,6 +101,8 @@ async def _update_kodi_show_episodes(rpc, kodi_id: int, watched: bool) -> None:
             {
                 "episodeid": episode["episodeid"],
                 "playcount": max(1, playcount) if watched else 0,
+                # A finished episode keeps no resume point.
+                **({"resume": {"position": 0, "total": 0}} if watched else {}),
             },
         )
         if response != "OK":
@@ -175,6 +177,10 @@ async def _write_kodi(
                 # Retain existing positive play counts when marking as watched.
                 count = item.get("playcount")
                 params["playcount"] = max(1, int(count or 0)) if updates["watched"] else 0
+                # Like Kodi's own "Mark as watched": a finished item keeps no
+                # resume point, otherwise it would still be in progress.
+                if updates["watched"]:
+                    params["resume"] = {"position": 0, "total": 0}
             # Do not call SetTVShowDetails with just the ID: use the episode
             # setters instead, since series playcount is an aggregate.
             if len(params) > 1:

@@ -102,7 +102,7 @@ def test_movie_rating_and_watched_are_written_to_kodi(client, admin):
     assert "8/10" in response.json()["writeback"][0]["message"]
     assert calls[-1] == (
         "VideoLibrary.SetMovieDetails",
-        {"movieid": 10, "userrating": 8, "playcount": 3},
+        {"movieid": 10, "userrating": 8, "playcount": 3, "resume": {"position": 0, "total": 0}},
     )
     assert len([c for c in calls if c[0] == "VideoLibrary.SetMovieDetails"]) == 1
 
@@ -182,13 +182,13 @@ def test_tvshow_and_episode_write_to_correct_jsonrpc_method(
     if kind == "tvshow":
         assert seen[-1] == (
             "VideoLibrary.SetEpisodeDetails",
-            {"episodeid": 31, "playcount": 1},
+            {"episodeid": 31, "playcount": 1, "resume": {"position": 0, "total": 0}},
         )
         assert not any(method == "VideoLibrary.SetTVShowDetails" for method, _ in seen)
     else:
         assert seen[-1] == (
             "VideoLibrary." + set_method,
-            {id_param: kodi_id, "playcount": 1},
+            {id_param: kodi_id, "playcount": 1, "resume": {"position": 0, "total": 0}},
         )
 
 

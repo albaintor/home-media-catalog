@@ -213,6 +213,13 @@ def write_kodi_mariadb(source: dict, detail: dict, editions: list[dict], changes
                                 else "UPDATE files SET playCount=0,lastPlayed=NULL "
                             ) + f"WHERE idFile IN ({placeholders})"
                             cursor.execute(sql, file_ids)
+                            if watched:
+                                # A finished item keeps no resume point (type 1).
+                                cursor.execute(
+                                    "DELETE FROM bookmark WHERE type=1 "
+                                    f"AND idFile IN ({placeholders})",
+                                    file_ids,
+                                )
                     conn.commit()
                     return (
                         f"Repli MariaDB appliqué sur {database}"

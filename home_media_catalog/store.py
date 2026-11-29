@@ -2318,18 +2318,23 @@ class Store:
 
         known_watch = [p for p, _ in entries if p.get("watched") is not None]
         kodi_watch = [p for p, t in entries if t == "kodi" and p.get("watched") is not None]
+        # Like Kodi: a resume point means "in progress" even once counted as
+        # watched. Kodi counts a play from 90 % but keeps the resume point up
+        # to the last 8 %, and keeps it while a watched title is rewatched.
         progress = next(
-            (p for p in kodi_watch if not p["watched"] and p.get("resume_seconds", 0) > 0), None
+            (p for p in kodi_watch if p.get("resume_seconds", 0) > 0), None
         )
         partial_show = any(
             p.get("metadata", {}).get("watched_episodes", 0) and not p["watched"]
             for p in known_watch
         )
         status = (
-            "watched"
+            "in_progress"
+            if progress
+            else "watched"
             if any(p["watched"] for p in known_watch)
             else "in_progress"
-            if progress or partial_show
+            if partial_show
             else "unwatched"
             if known_watch
             else "unknown"

@@ -179,3 +179,26 @@ def test_series_ignores_episode_bookmark_superseded_by_kodi(tmp_path):
         conn.execute("UPDATE works SET last_played='2026-11-01T09:00:00' WHERE id='media1'")
     show = store.media(kind="tvshow")["items"][0]
     assert show.get("playback_updated_at") is None
+
+
+def test_kodi_resume_point_wins_over_watched_play_count(tmp_path):
+    """Kodi counts a play from 90 % but keeps the resume point until the
+    last 8 %: such a title (play count 1 + resume) is still in progress."""
+    from home_media_catalog.connectors.base import Record
+
+    store = Store(tmp_path / "catalog.db")
+    store.initialize()
+    with store.connect() as conn:
+        conn.execute(
+            "INSERT INTO sources(id,name,type,config) VALUES('kodi1','Kodi','kodi','{}')"
+        )
+    store.apply_snapshot("kodi1", [
+        Record("movie:1", "movie", "Forgotten Island", watched=True, play_count=1,
+               resume_seconds=6164.113, total_seconds=6766.976,
+               last_played="2026-11-29T11:10:44"),
+        Record("movie:2", "movie", "Finished", watched=True, play_count=1),
+    ])
+    items = {i["title"]: i for i in store.media(kind="movie")["items"]}
+    assert items["Forgotten Island"]["watch_status"] == "in_progress"
+    assert items["Forgotten Island"]["resume_seconds"] == 6164.113
+    assert items["Finished"]["watch_status"] == "watched"
