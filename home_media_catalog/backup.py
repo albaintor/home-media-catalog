@@ -219,6 +219,16 @@ def import_backup(store, document: object) -> tuple[list[str], list[str]]:
                      for row in tables[table]),
                 )
 
+            # Legacy backups have no positions; use the chronological default.
+            if "collection_items" in restored and any("position" not in row for row in tables["collection_items"]):
+                conn.execute("""WITH ranked AS (
+                        SELECT ci.collection_id,ci.work_id,ROW_NUMBER() OVER (PARTITION BY ci.collection_id ORDER BY
+                                 (w.year IS NULL OR w.year<=0),w.year,w.sort_title,w.id)-1 AS pos
+                        FROM collection_items ci JOIN works w ON w.id=ci.work_id
+                        JOIN collections c ON c.id=ci.collection_id WHERE c.is_manual=1
+                    )
+                    UPDATE collection_items SET position=ranked.pos FROM ranked
+                    WHERE collection_items.collection_id=ranked.collection_id AND collection_items.work_id=ranked.work_id""")
             # Older schema-v2 backups predate the role-aware search index.
             # Rebuild it from original editions and enrichments instead of
             # silently losing role-based people search after a restore.

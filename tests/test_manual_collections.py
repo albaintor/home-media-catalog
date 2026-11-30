@@ -236,3 +236,23 @@ def test_membership_dates_sort_and_cover_revisions_are_independent(store):
         conn.execute("UPDATE collection_items SET added_at=NULL WHERE collection_id=? AND work_id=?", (cid, first))
     assert next(x for x in store.collection_index() if x["id"] == cid)["updated_at"] == snapshot["updated_at"]
     assert media_ids(store.media(collection_id=cid, sort="membership_added", order="asc")) == [second, first]
+
+
+def test_manual_collection_order_revision_and_append(store):
+    import pytest
+    _, _, ids = _seed(store)
+    group = store.save_manual_collection("Ordered")
+    key = group["id"]
+    a, b, c = ids["Film A"], ids["Series B"], ids["Film C"]
+    store.add_manual_collection_items(key, [a, b])
+    group = next(row for row in store.collection_index() if row["id"] == key)
+    assert group["member_order"] == [a, b]
+    store.reorder_manual_collection(key, [b, a], group["revision"])
+    assert [row["id"] for row in store.media(collection_id=key, sort="position", order="asc")["items"]] == [b, a]
+    with pytest.raises(RuntimeError):
+        store.reorder_manual_collection(key, [a, b], group["revision"])
+    store.add_manual_collection_items(key, [c])
+    group = next(row for row in store.collection_index() if row["id"] == key)
+    assert group["member_order"] == [b, a, c]
+    with pytest.raises(ValueError):
+        store.reorder_manual_collection(key, [a, a, c], group["revision"])

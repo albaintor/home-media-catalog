@@ -24,6 +24,7 @@ class SortField(StrEnum):
     ORIGINAL_TITLE = "original_title"
     DATE_ADDED = "date_added"
     MEMBERSHIP_ADDED = "membership_added"
+    POSITION = "position"
     YEAR = "year"
     RATING = "rating"
     USER_RATING = "user_rating"

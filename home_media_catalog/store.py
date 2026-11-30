@@ -313,6 +313,26 @@ class Store:
                 for column in columns:
                     if column not in existing:
                         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
+            if "position" not in {row["name"] for row in conn.execute("PRAGMA table_info(collection_items)")}:
+                conn.execute("ALTER TABLE collection_items ADD COLUMN position INTEGER")
+                conn.execute("""WITH ranked AS (
+                        SELECT ci.collection_id,ci.work_id,ROW_NUMBER() OVER (PARTITION BY ci.collection_id ORDER BY
+                                 (w.year IS NULL OR w.year<=0),w.year,w.sort_title,w.id)-1 AS pos
+                        FROM collection_items ci JOIN works w ON w.id=ci.work_id
+                        JOIN collections c ON c.id=ci.collection_id WHERE c.is_manual=1
+                    )
+                    UPDATE collection_items SET position=ranked.pos FROM ranked
+                    WHERE collection_items.collection_id=ranked.collection_id AND collection_items.work_id=ranked.work_id""")
+            conn.executescript("""
+                CREATE INDEX IF NOT EXISTS collection_items_by_position ON collection_items(collection_id,position,work_id);
+                CREATE TRIGGER IF NOT EXISTS collection_position_append AFTER INSERT ON collection_items
+                WHEN NEW.position IS NULL AND EXISTS(SELECT 1 FROM collections WHERE id=NEW.collection_id AND is_manual=1)
+                BEGIN
+                    UPDATE collection_items SET position=(
+                        SELECT COALESCE(MAX(position),-1)+1 FROM collection_items WHERE collection_id=NEW.collection_id
+                    ) WHERE collection_id=NEW.collection_id AND work_id=NEW.work_id;
+                END;
+            """)
             # A timestamp is assigned only on actual membership changes, not
             # on cover revision bumps or ordinary metadata refreshes.
             conn.executescript("""
@@ -2264,8 +2284,8 @@ class Store:
                 )
             # Preserve manual memberships before the losing work ID cascades away.
             conn.execute(
-                "INSERT OR IGNORE INTO collection_items(collection_id,work_id,added_at) "
-                "SELECT collection_id,?,added_at FROM collection_items WHERE work_id=? "
+                "INSERT OR IGNORE INTO collection_items(collection_id,work_id,added_at,position) "
+                "SELECT collection_id,?,added_at,position FROM collection_items WHERE work_id=? "
                 "AND collection_id IN (SELECT id FROM collections WHERE is_manual=1)",
                 (keep, drop),
             )
@@ -3719,6 +3739,7 @@ class Store:
             "last_played": "last_played",
             "date_modified": "date_modified",
             "membership_added": "membership_added",
+            "position": "id",
             "episode": "episode",
         }
         if (
@@ -3743,6 +3764,9 @@ class Store:
                 "(SELECT julianday(ci.added_at) FROM collection_items ci "
                 "WHERE ci.work_id=w.id AND ci.collection_id=?)"
             )
+            sort_params = (collection_id, collection_id)
+        if sort == "position":
+            sort_expression = "(SELECT ci.position FROM collection_items ci WHERE ci.work_id=w.id AND ci.collection_id=?)"
             sort_params = (collection_id, collection_id)
         with self.connect() as conn:
             conn.execute("BEGIN")  # count and page see the same snapshot
@@ -4686,8 +4710,17 @@ class Store:
                 "SELECT collection_id,work_id,added_at FROM collection_items WHERE added_at IS NOT NULL"
             ):
                 membership_dates.setdefault(row["collection_id"], {})[row["work_id"]] = row["added_at"]
+            membership_order = {}
+            for row in conn.execute(
+                "SELECT ci.collection_id,ci.work_id FROM collection_items ci "
+                "JOIN collections c ON c.id=ci.collection_id WHERE c.is_manual=1 "
+                "ORDER BY ci.collection_id,ci.position IS NULL,ci.position,ci.work_id"
+            ):
+                membership_order.setdefault(row["collection_id"], []).append(row["work_id"])
             for item in result:
                 item["member_added_at"] = membership_dates.get(item["id"], {})
+                if item["is_manual"]:
+                    item["member_order"] = membership_order.get(item["id"], [])
             missing = conn.execute(
                 "SELECT COUNT(*) FROM works w WHERE w.kind IN ('movie','tvshow') "
                 "AND NOT EXISTS(SELECT 1 FROM collection_items ci WHERE ci.work_id=w.id)"
@@ -4818,6 +4851,27 @@ class Store:
                 "added": added, "already_present": len(ids) - added,
                 "total_requested": len(ids),
             }
+
+    def reorder_manual_collection(self, collection_id: str, media_ids: list[str], revision: int) -> None:
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT revision FROM collections WHERE id=? AND is_manual=1", (collection_id,)).fetchone()
+            if not row:
+                raise KeyError("Unknown manual collection.")
+            if row[0] != revision:
+                raise RuntimeError("This collection changed. Reload it before reordering.")
+            current = [r[0] for r in conn.execute(
+                "SELECT work_id FROM collection_items WHERE collection_id=? ORDER BY position IS NULL,position,work_id",
+                (collection_id,)
+            )]
+            if len(media_ids) != len(set(media_ids)) or set(media_ids) != set(current):
+                raise ValueError("Supply every current media ID exactly once.")
+            if current == media_ids:
+                return
+            conn.executemany("UPDATE collection_items SET position=? WHERE collection_id=? AND work_id=?",
+                ((index, collection_id, mid) for index, mid in enumerate(media_ids)))
+            conn.execute("UPDATE collections SET revision=revision+1,updated_at=? WHERE id=?",
+                (datetime.now(UTC).isoformat(timespec="microseconds"), collection_id))
 
     def remove_manual_collection_item(self, collection_id: str, media_id: str) -> bool:
         with self.connect() as conn:
