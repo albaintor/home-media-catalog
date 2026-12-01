@@ -108,6 +108,63 @@ async def resolve_tmdb_poster(detail: dict, token: str) -> str | None:
         return tmdb_poster_reference(data.get("poster_path"))
 
 
+TMDB_IMAGE_PATH = re.compile(r"/[A-Za-z0-9_.-]{1,150}")
+
+
+def _finite_number(value, cast=float):
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        return cast(0)
+    return cast(value)
+
+
+def tmdb_gallery_posters(data: dict) -> list[dict]:
+    """Validated, deduplicated TMDB poster choices, best rated first."""
+    posters, seen = [], set()
+    for row in (data or {}).get("posters") or []:
+        if not isinstance(row, dict):
+            continue
+        path = row.get("file_path")
+        if not isinstance(path, str) or not TMDB_IMAGE_PATH.fullmatch(path) or path in seen:
+            continue
+        seen.add(path)
+        language = row.get("iso_639_1")
+        number = _finite_number
+        posters.append({
+            "file_path": path,
+            "language": language if isinstance(language, str) and re.fullmatch(r"[a-z]{2}", language) else None,
+            "width": number(row.get("width"), int),
+            "height": number(row.get("height"), int),
+            "vote_average": round(number(row.get("vote_average")), 2),
+            "vote_count": number(row.get("vote_count"), int),
+        })
+    posters.sort(key=lambda item: (-item["vote_average"], -item["vote_count"], item["file_path"]))
+    return posters[:150]
+
+
+async def tmdb_poster_gallery(detail: dict, token: str) -> dict:
+    """Every TMDB poster of a work identified by a unique TMDB or IMDb ID."""
+    kind = {"movie": "movie", "tvshow": "tv"}.get(detail.get("kind"))
+    if not kind:
+        raise ConnectorError("Les affiches TMDB concernent uniquement les films et les séries.")
+    ids = detail.get("identifiers") or {}
+    tmdb_ids = [v for v in ids.get("tmdb", []) if isinstance(v, str) and re.fullmatch(r"[0-9]{1,24}", v)]
+    imdb_ids = [v for v in ids.get("imdb", []) if isinstance(v, str) and re.fullmatch(r"tt[0-9]{5,12}", v)]
+    if len(tmdb_ids) != 1 and len(imdb_ids) != 1:
+        raise ConnectorError("Un identifiant TMDB ou IMDb unique est nécessaire pour proposer les affiches.")
+    async with tmdb_connection(token) as get:
+        if len(tmdb_ids) == 1:
+            identifier = tmdb_ids[0]
+        else:
+            found = await get("find/" + imdb_ids[0], external_source="imdb_id")
+            matches = found.get("movie_results" if kind == "movie" else "tv_results") or []
+            if len(matches) != 1:
+                raise ConnectorError("TMDB ne trouve pas de correspondance unique pour ce média.")
+            identifier = str(matches[0]["id"])
+        # Omitting the language returns the complete multilingual gallery.
+        data = await get(f"{kind}/{identifier}/images")
+    return {"tmdb_id": identifier, "kind": kind, "posters": tmdb_gallery_posters(data)}
+
+
 def tmdb_rating(value) -> float | None:
     """TMDB public vote average on a 0-10 scale; zero means no votes yet."""
     if isinstance(value, bool) or not isinstance(value, int | float):

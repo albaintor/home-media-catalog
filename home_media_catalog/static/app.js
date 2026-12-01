@@ -2752,6 +2752,7 @@ async function openMediaEditor(id) {
     const preview=$('media-edit-poster-preview');
     if(item.artwork?.poster){preview.src=url(item.artwork.poster);preview.hidden=false;}else{preview.removeAttribute('src');preview.hidden=true;}
     updatePosterSearch('media-edit-poster-search',item.title);
+    $('media-edit-tmdb-posters').hidden=!state.tmdbAvailable;
     renderEditorTags('genres');renderEditorTags('studios');
     showDialog('media-edit-dialog');
   }catch(error){toast(error.message);}
@@ -2767,6 +2768,68 @@ async function refreshEditedMedia(id){
     if(latest.kind==='tvshow')await loadSeasons(id);
   }
 }
+// TMDB poster gallery (all languages), as in the iOS poster picker.
+let tmdbGallery={mediaID:null,posters:[],selected:null};
+function tmdbPosterURL(path,size){
+  return typeof path==='string'&&/^\/[A-Za-z0-9_.-]{1,150}$/.test(path)&&['w342','w780'].includes(size)
+    ? 'https://image.tmdb.org/t/p/'+size+path:null;
+}
+function languageName(code){
+  if(!code)return tr('Sans langue');
+  try{return new Intl.DisplayNames([displayLocale()],{type:'language'}).of(code)||code;}catch{return code;}
+}
+function renderTmdbGallery(){
+  const language=$('tmdb-posters-language').value;
+  const visible=tmdbGallery.posters.filter(poster=>language==='*'||(poster.language||'-')===language);
+  $('tmdb-posters-grid').innerHTML=visible.map(poster=>`<button type="button" class="tmdb-poster-choice" role="option" data-tmdb-poster="${esc(poster.file_path)}" aria-selected="${poster.file_path===tmdbGallery.selected}" title="${esc(languageName(poster.language))} · ${poster.width} × ${poster.height}"><img src="${esc(tmdbPosterURL(poster.file_path,'w342'))}" alt="" loading="lazy"><small>${esc(poster.language?poster.language.toUpperCase():'—')} · ${poster.width} × ${poster.height}</small></button>`).join('')||'<p class="hint">Aucune affiche TMDB.</p>';
+  attachImageFallbacks($('tmdb-posters-grid'));
+  $('tmdb-posters-use').disabled=!tmdbGallery.selected;
+}
+async function openTmdbGallery(){
+  const editor=mediaEditor;
+  if(!editor)return;
+  tmdbGallery={mediaID:editor.item.id,posters:[],selected:editor.tmdbPoster||null};
+  $('tmdb-posters-language').innerHTML='<option value="*">Toutes les langues</option>';
+  $('tmdb-posters-grid').replaceChildren();
+  $('tmdb-posters-status').textContent=tr('Chargement des affiches TMDB…');
+  $('tmdb-posters-use').disabled=true;
+  $('tmdb-posters-dialog').showModal();
+  try{
+    const result=await api('media/'+encodeURIComponent(editor.item.id)+'/artwork/tmdb-posters');
+    if(tmdbGallery.mediaID!==editor.item.id||!$('tmdb-posters-dialog').open)return;
+    tmdbGallery.posters=Array.isArray(result.posters)?result.posters.filter(poster=>tmdbPosterURL(poster.file_path,'w342')):[];
+    const languages=[...new Set(tmdbGallery.posters.map(poster=>poster.language||'-'))]
+      .sort((a,b)=>languageName(a==='-'?null:a).localeCompare(languageName(b==='-'?null:b),displayLocale()));
+    // Prefer the interface language when such posters exist.
+    $('tmdb-posters-language').innerHTML='<option value="*">Toutes les langues</option>'+languages.map(code=>
+      `<option value="${esc(code)}">${esc(languageName(code==='-'?null:code))}</option>`).join('');
+    const preferred=displayLocale().slice(0,2).toLowerCase();
+    if(languages.includes(preferred))$('tmdb-posters-language').value=preferred;
+    $('tmdb-posters-status').textContent=tmdbGallery.posters.length
+      ? `${tmdbGallery.posters.length} affiche${tmdbGallery.posters.length>1?'s':''} TMDB`:tr('Aucune affiche TMDB.');
+    renderTmdbGallery();
+  }catch(error){$('tmdb-posters-status').textContent=error.message;}
+}
+$('media-edit-tmdb-posters').addEventListener('click',()=>void openTmdbGallery());
+$('tmdb-posters-language').addEventListener('change',renderTmdbGallery);
+$('tmdb-posters-grid').addEventListener('click',event=>{
+  const choice=event.target.closest('[data-tmdb-poster]');
+  if(!choice)return;
+  tmdbGallery.selected=choice.dataset.tmdbPoster;
+  renderTmdbGallery();
+});
+$('tmdb-posters-use').addEventListener('click',()=>{
+  if(!mediaEditor||mediaEditor.item.id!==tmdbGallery.mediaID||!tmdbGallery.selected)return;
+  mediaEditor.tmdbPoster=tmdbGallery.selected;
+  const form=$('media-edit-form');
+  form.elements.namedItem('poster_file').value='';form.elements.namedItem('poster_url').value='';
+  const preview=$('media-edit-poster-preview');
+  preview.src=tmdbPosterURL(tmdbGallery.selected,'w342');preview.hidden=false;
+  $('tmdb-posters-dialog').close();
+});
+// A file or URL supersedes an earlier TMDB gallery choice.
+for(const name of ['poster_file','poster_url'])
+  $('media-edit-form').elements.namedItem(name).addEventListener('input',()=>{if(mediaEditor)mediaEditor.tmdbPoster=null;});
 function setEditorBusy(form,busy){
   const dialog=form.closest('dialog');
   if(busy){
@@ -2802,6 +2865,11 @@ $('media-edit-form').addEventListener('submit',async event=>{
     if(file||imageURL)fields.poster_jpeg=await readPosterJPEG(file,imageURL);
     if(Object.keys(fields).length){
       await api('media/'+encodeURIComponent(editor.item.id)+'/metadata',{method:'PATCH',body:JSON.stringify(fields)});
+      saved=true;
+    }
+    // A poster chosen in the TMDB gallery is downloaded by the server.
+    if(editor.tmdbPoster&&!file&&!imageURL){
+      await api('media/'+encodeURIComponent(editor.item.id)+'/artwork/tmdb-poster',{method:'POST',body:JSON.stringify({file_path:editor.tmdbPoster})});
       saved=true;
     }
     $('media-edit-dialog').close();

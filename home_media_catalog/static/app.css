@@ -1092,3 +1092,12 @@ dialog::backdrop{background:#080b13e0;backdrop-filter:none}
 .collection-browser-ratings{display:flex;gap:5px;flex-wrap:wrap;margin-top:3px}
 .collection-browser-ratings .collection-rating{font-size:10px;padding:2px 6px}
 .media-actions-group-label{margin:8px 10px 3px;color:var(--muted);font-size:10px;letter-spacing:.4px;text-transform:uppercase}
+/* TMDB poster gallery (media editor). */
+.tmdb-posters-dialog{max-width:900px}
+.tmdb-posters-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:12px;max-height:60vh;overflow:auto;padding:4px}
+.tmdb-poster-choice{display:flex;flex-direction:column;gap:5px;padding:4px;border:2px solid transparent;background:transparent;min-height:0}
+.tmdb-poster-choice img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:7px;background:var(--raised)}
+.tmdb-poster-choice small{color:var(--muted);font-size:10px;text-align:center}
+.tmdb-poster-choice[aria-selected=true]{border-color:var(--accent);background:#bcdb8015}
+.media-editor-artwork #media-edit-tmdb-posters{justify-self:start}
+.tmdb-poster-choice img.failed{visibility:hidden}

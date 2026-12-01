@@ -549,6 +549,12 @@ class ListItemInput(StrictModel):
     media_id: str
 
 
+class TmdbPosterChoiceInput(StrictModel):
+    """A TMDB CDN poster path, as returned by the poster gallery."""
+
+    file_path: str = Field(pattern=r"^/[A-Za-z0-9_.-]{1,150}$")
+
+
 class ListBulkAddInput(StrictModel):
     media_ids: list[str] = Field(min_length=1, max_length=200)
 

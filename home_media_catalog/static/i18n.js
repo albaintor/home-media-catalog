@@ -673,7 +673,18 @@ const EN = {
   "Cette collection n’est pas visible avec les filtres actuels.": "This collection is not visible with the current filters.",
   "Collection supprimée.": "Collection deleted.",
   "Supprimer la collection sans supprimer les fiches ?": "Delete the collection without deleting its titles?",
-  "Nouveau nom de la collection": "New collection name"
+  "Nouveau nom de la collection": "New collection name",
+  "Choisir une affiche TMDB": "Choose a TMDB poster",
+  "AFFICHES TMDB": "TMDB POSTERS",
+  "Choisir une affiche": "Choose a poster",
+  "Fermer la galerie TMDB": "Close the TMDB gallery",
+  "Toutes les langues": "All languages",
+  "Utiliser cette affiche": "Use this poster",
+  "Affiches TMDB": "TMDB posters",
+  "Sans langue": "No language",
+  "Chargement des affiches TMDB…": "Loading TMDB posters…",
+  "Aucune affiche TMDB.": "No TMDB posters.",
+  "Illustrations fournies par TMDB. L’affiche choisie remplace l’illustration du film ou de la série à l’enregistrement.": "Artwork provided by TMDB. The chosen poster replaces the movie or series artwork when you save."
 };
 const KEY = 'media_catalog_language';
 const stored = (() => { try { return localStorage.getItem(KEY); } catch { return null; } })();
@@ -685,6 +696,7 @@ export const displayLocale = () => language === 'en' ? 'en-US' : 'fr-FR';
 export const currentLanguage = () => language;
 
 const PATTERNS = [
+  [/^(\d+) affiches? TMDB$/, (_, n) => n + (n === '1' ? ' TMDB poster' : ' TMDB posters')],
   [/^(\d+) titres?( · importée)?( · .+)?$/, (_, n, imported, rest) => n + (n === '1' ? ' title' : ' titles') + (imported ? ' · imported' : '') + (rest || '')],
   [/^(\d[\d\s,.]*) titres · (\d[\d\s,.]*) fichiers et éditions · (\d+) sources?$/, (_, a, b, c) => a + ' titles · ' + b + ' files and editions · ' + c + ' sources'],
   [/^(\d[\d\s,.]*) résultats?( · ajoutés depuis 30 jours)?$/, (_, n, recent) => n + ' results' + (recent ? ' · added in the last 30 days' : '')],

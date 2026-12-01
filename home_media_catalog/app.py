@@ -71,6 +71,7 @@ from .enrichment import (
     resolve_tmdb_poster,
     tmdb_connection,
     tmdb_metrics_lookup,
+    tmdb_poster_gallery,
 )
 from .internal_catalog import (
     find_tmdb,
@@ -131,6 +132,7 @@ from .models import (
     SourceConversionInput,
     SourceInput,
     SourceView,
+    TmdbPosterChoiceInput,
     WatchStatus,
     WritebackStatus,
 )
@@ -2804,6 +2806,62 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         result = await recover_poster_on_demand(media_id, broken_source=bool(candidates))
         if not result:
             raise HTTPException(502, "TMDB poster could not be resolved or downloaded.")
+        return media_detail(media_id)
+
+    @app.get(
+        API + "/media/{media_id}/artwork/tmdb-posters",
+        tags=["Enrichment"],
+        dependencies=[Depends(writable)],
+    )
+    async def tmdb_poster_choices(media_id: str):
+        """List the work's TMDB poster gallery (all languages), like iOS."""
+        detail = await asyncio.to_thread(store.detail, media_id)
+        if not detail:
+            raise HTTPException(404, "Unknown media.")
+        if detail["kind"] not in ("movie", "tvshow"):
+            raise HTTPException(422, "Only movies and series have TMDB posters.")
+        if not settings.tmdb_api_token.strip():
+            raise HTTPException(503, "TMDB is not configured.")
+        try:
+            return await tmdb_poster_gallery(detail, settings.tmdb_api_token)
+        except TmdbRateLimited as exc:
+            raise HTTPException(429, str(exc)) from exc
+        except ConnectorError as exc:
+            raise HTTPException(502, str(exc)) from exc
+
+    @app.post(
+        API + "/media/{media_id}/artwork/tmdb-poster",
+        response_model=MediaDetail,
+        tags=["Enrichment"],
+        dependencies=[Depends(writable)],
+    )
+    async def use_tmdb_poster(media_id: str, data: TmdbPosterChoiceInput):
+        """Store a chosen TMDB poster as the work's custom poster.
+
+        Only the fixed TMDB image CDN is contacted; the download goes through
+        the public-address artwork fetcher and the usual JPEG verification.
+        """
+        current = await asyncio.to_thread(store.detail, media_id)
+        if not current:
+            raise HTTPException(404, "Unknown media.")
+        if current["kind"] not in ("movie", "tvshow"):
+            raise HTTPException(422, "Only movies and series have TMDB posters.")
+        try:
+            image, content_type = await app.state.artwork.get(
+                ["https://image.tmdb.org/t/p/w780" + data.file_path], persist=False
+            )
+        except ArtworkError as exc:
+            raise HTTPException(502, "The TMDB poster could not be downloaded.") from exc
+        if content_type != "image/jpeg":
+            raise HTTPException(415, "TMDB returned an unsupported poster format.")
+        reference = await store_internal_poster(media_id, base64.b64encode(image).decode())
+        try:
+            await asyncio.to_thread(store.update_media_metadata, media_id, {"poster": reference})
+        except KeyError as exc:
+            raise HTTPException(404, "Unknown media.") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        await warm_poster_dependents(media_id)
         return media_detail(media_id)
 
     @app.post(
