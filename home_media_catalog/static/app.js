@@ -1645,15 +1645,22 @@ function renderCards(items, append=false) {
     attachImageFallbacks(backdrop);
     $('collection-current').textContent=group?.title||'';
     const editable=!!group?.manual&&state.role==='admin';
+    $('collection-manual-sort').hidden=!group?.manual;
     $('manual-collection-actions').hidden=!editable;
     $('manual-edit-button').textContent=state.manualEditing?'Terminer':'Modifier';
     $('manual-remove-selected-button').hidden=!editable||!state.manualEditing||!state.manualSelected.size;
     items=state.openCollectionMembers??group?.items??[];
+    const ordered=state.manualCollections.find(c=>c.id===state.openCollection);
+    if($('collection-position').checked&&ordered?.member_order) {
+      const positions=new Map(ordered.member_order.map((id,index)=>[id,index]));
+      items=[...items].sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
+    }
     if(editable&&state.manualEditing) {
       items=items.map(item=>item);
       root.className=state.view==='grid'?'poster-grid':'list-results';
       root.innerHTML=items.map(item=>`<div class="manual-edit-item">
         ${card(item)}
+        ${$('collection-position').checked?'<div class="list-toolbar"><button type="button" data-collection-move="'+esc(item.id)+'" data-direction="-1" aria-label="Monter">↑</button><button type="button" data-collection-move="'+esc(item.id)+'" data-direction="1" aria-label="Descendre">↓</button></div>':''}
         <button type="button" class="manual-select" data-manual-select="${esc(item.id)}"
           aria-pressed="${state.manualSelected.has(item.id)}"
           aria-label="Sélectionner ${esc(item.title)}">${state.manualSelected.has(item.id)?'✓':'○'}</button>
@@ -1678,13 +1685,14 @@ function enterCollection(collectionId) {
   state.openCollection=collectionId;
   state.openCollectionMembers=null;
   state.manualEditing=false;
+  $('collection-position').checked=false;
   state.manualSelected?.clear();
   renderCards(state.items);
   $('results').scrollIntoView({block:'start'});
   // Search results contain only matching member titles. Opening a matching
   // collection by name must show its complete contents, even when none of
   // its individual media titles matches the search term.
-  if(!$('search').value.trim()||!group)return;
+  if(!group||(!group.manual&&!$('search').value.trim()))return;
   const indexed=(state.indexedCollections||[]).find(c=>c.id===collectionId)||
     (state.indexedCollections||[]).find(c=>collectionSelectionKey(c.name)===collectionSelectionKey(group.title));
   if(!indexed)return;
@@ -4797,10 +4805,40 @@ async function searchManualCandidates() {
   }catch(e){if(seq===state.manualSearchSeq)$('manual-picker-results').textContent=e.message;}
 }
 $('manual-create-button').addEventListener('click',()=>createManualCollection());
+$('collection-position').addEventListener('change',()=>renderCards(state.items));
 $('manual-edit-button').addEventListener('click',()=>{
   state.manualEditing=!state.manualEditing;
+  if(state.manualEditing)$('collection-position').checked=true;
   state.manualSelected?.clear();
   renderCards(state.items);
+});
+$('manual-rename-button').addEventListener('click',async()=>{
+  const collection=currentManualCollection();
+  if(!collection)return;
+  const name=localizedPrompt('Nouveau nom de la collection');
+  if(!name?.trim())return;
+  try {
+    await api('collections/'+encodeURIComponent(collection.id),{method:'PATCH',body:JSON.stringify({name:name.trim()})});
+    await loadMedia();
+  }catch(e){toast(e.message);}
+});
+let collectionMovePending=false;
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-collection-move]');
+  const collection=currentManualCollection();
+  if(!button||!collection||collectionMovePending||!state.manualEditing||state.role!=='admin')return;
+  collectionMovePending=true;
+  try {
+    const ids=[...(collection.member_order||[])];
+    const index=ids.indexOf(button.dataset.collectionMove), other=index+Number(button.dataset.direction);
+    if(index<0||other<0||other>=ids.length)return;
+    [ids[index],ids[other]]=[ids[other],ids[index]];
+    await api('collections/'+encodeURIComponent(collection.id)+'/order',{method:'PUT',body:JSON.stringify({media_ids:ids,revision:collection.revision})});
+    state.indexedCollections=await api('collections');
+    state.manualCollections=state.indexedCollections.filter(c=>c.is_manual);
+    renderCards(state.items);
+  }catch(e){toast(e.message);await loadMedia();}
+  finally{collectionMovePending=false;}
 });
 $('manual-add-items-button').addEventListener('click',()=>{
   if(!currentManualCollection())return;

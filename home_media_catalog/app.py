@@ -2092,6 +2092,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
 
+    @app.put(
+        API + "/collections/{collection_id}/order",
+        status_code=204,
+        tags=["Catalogue"],
+        dependencies=[Depends(writable)],
+    )
+    def order_manual_collection(collection_id: str, data: ListOrderInput):
+        try:
+            store.reorder_manual_collection(collection_id, data.media_ids, data.revision)
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
     @app.get(
         API + "/collections/{collection_id}/media",
         response_model=MediaPage,
@@ -2102,10 +2118,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         collection_id: str,
         limit: int = Query(60, ge=1, le=200),
         offset: int = Query(0, ge=0),
+        sort: SortField = SortField.TITLE,
+        order: Literal["asc", "desc"] = "asc",
     ):
         if collection_id != "uncategorized" and not store.collection_thumbnail_input(collection_id):
             raise HTTPException(404, "Unknown collection.")
-        return store.media(collection_id=collection_id, limit=limit, offset=offset, sort="title", order="asc")
+        return store.media(collection_id=collection_id, limit=limit, offset=offset, sort=sort, order=order)
 
     @app.get(
         API + "/collections/{collection_id}/thumbnails/{revision}.png",
@@ -3738,7 +3756,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def list_items(
         list_id: str,
         sort: Literal[
-            "position", "title", "year", "rating", "user_rating", "date_added"
+            "position", "title", "year", "rating", "user_rating", "date_added", "membership_added"
         ] = "position",
         order: Literal["asc", "desc"] = "asc",
         limit: int = Query(60, ge=1, le=200),

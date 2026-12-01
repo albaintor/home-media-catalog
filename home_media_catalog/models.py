@@ -23,6 +23,8 @@ class SortField(StrEnum):
     TITLE = "title"
     ORIGINAL_TITLE = "original_title"
     DATE_ADDED = "date_added"
+    MEMBERSHIP_ADDED = "membership_added"
+    POSITION = "position"
     YEAR = "year"
     RATING = "rating"
     USER_RATING = "user_rating"
@@ -539,6 +541,8 @@ class ListView(BaseModel):
     item_count: int
     watched_count: int = 0
     created_at: str
+    updated_at: str | None = None
+    member_added_at: dict[str, str] = Field(default_factory=dict)
 
 
 class ListItemInput(StrictModel):

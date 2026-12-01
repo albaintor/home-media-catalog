@@ -26,8 +26,7 @@ mkdir -p data
 sudo chown 1000:1000 data
 chmod 700 data
 chmod 600 .env
-docker compose pull
-docker compose up -d --no-build
+docker compose up -d --build
 ```
 
 On Linux, adjust `PUID`/`PGID` and the directory owner to match the host's account as needed. The `chown`/`chmod` commands above are Linux examples; on Docker Desktop, adapt permissions and directory sharing to macOS or Windows. Open `http://SERVER_IP:8099` and enter `API_TOKEN`. Under **Settings**, add a Kodi source and/or import a CLZ XML export. Kodi checks whether a source needs automatic refresh when the web site or iOS app is opened, subject to a 24-hour successful-import interval and failed-attempt cooldown. JSON-RPC is preferred, with optional MariaDB fallback. The empty-catalogue bootstrap can import a new source once. There is no recurring background scheduler; manually selecting **Synchronize** or **Scan Kodi** remains possible. A new CLZ export only replaces records belonging to the selected CLZ collection.
@@ -46,9 +45,9 @@ For access from outside your LAN, use HTTPS through a reverse proxy or a VPN. Th
 
 ## Updating an existing installation
 
-The default image is `ghcr.io/albaintor/home-media-catalog:latest` (Linux AMD64 and ARM64). GitHub Actions builds and tests both architectures and publishes the multiarchitecture image after the main-branch checks pass. The package must be public for anonymous pulls; if it is private, authenticate Docker with a GitHub token with `read:packages`. `latest` may lag behind Git until checks and publication complete. Set `HOME_MEDIA_CATALOG_IMAGE` in `.env` to a published `sha-<full-commit-sha>` tag or digest to pin a deployment.
+The default Compose image is `home-media-catalog:local` for compatibility with local builds and Synology Container Manager. The optional published image is `ghcr.io/albaintor/home-media-catalog:latest` (Linux AMD64 and ARM64). GitHub Actions builds and tests both architectures and publishes the multiarchitecture image after the main-branch checks pass. The package must be public for anonymous pulls; if it is private, authenticate Docker with a GitHub token with `read:packages`. `latest` may lag behind Git until checks and publication complete. Set `HOME_MEDIA_CATALOG_IMAGE` in `.env` to a published `sha-<full-commit-sha>` tag or digest to pin a deployment.
 
-`rebuild.sh` fetches `main` using `git pull --ff-only`, pulls the published image, and recreates the `library` service while retaining `compose.dns.yaml`, host networking selection, and DNS settings in `.env`. It waits up to 120 seconds for the container health check and prints logs if startup fails.
+`rebuild.sh` fetches `main` using `git pull --ff-only`, attempts to pull the published image tagged with that exact commit, falls back to a local build if unavailable, and recreates the `library` service while retaining `compose.dns.yaml`, host networking selection, and DNS settings in `.env`. It waits up to 120 seconds for the container health check and prints logs if startup fails.
 
 ```bash
 # First time, to retrieve the update script:
@@ -57,9 +56,9 @@ git pull --ff-only
 sh ./rebuild.sh
 ```
 
-Run the script as the user who owns the repository; it automatically invokes `sudo` for Docker if needed. Do not run the entire script with `sudo`, which could change Git file ownership. The `.env` file and `data/` directory are preserved. Git conflicts or pull/build failures stop the script before it recreates the container. It does not run `down`, reset Git, or delete data or images. The script respects your existing `COMPOSE_FILE`. Remove any local-build override (`compose.build.yaml` or `compose.build-host.yaml`) from that selection when switching to registry updates.
+Run the script as the user who owns the repository; it automatically invokes `sudo` for Docker if needed. Do not run the entire script with `sudo`, which could change Git file ownership. The `.env` file and `data/` directory are preserved. Git conflicts or pull/build failures stop the script before it recreates the container. It does not run `down`, reset Git, or delete data or images. The script respects your existing `COMPOSE_FILE`. Explicitly setting `HOME_MEDIA_CATALOG_IMAGE` to a published tag or digest selects that image instead of the automatic commit-tag lookup; a failed pull for an explicit registry image stops the script.
 
-On Synology Container Manager, refresh the project YAML from the updated checkout (or replace `build: .` and `image: home-media-catalog:local` with `image: ghcr.io/albaintor/home-media-catalog:latest` in a manually managed project). Download the updated image and recreate the existing project without deleting its data. The first switch downloads a complete image; subsequent updates reuse unchanged layers.
+On Synology Container Manager, existing local build commands remain supported: `docker build -t home-media-catalog:local .` followed by `docker compose -f compose.host.yaml -f compose.dns.yaml up -d --no-build` uses the local image. Keep the default local tag (or explicitly set `HOME_MEDIA_CATALOG_IMAGE=home-media-catalog:local` in `.env`). Once GHCR publication succeeds, you can opt into registry deployments in a manually managed project by removing `build: .` and setting `image: ghcr.io/albaintor/home-media-catalog:latest`. Download the updated image and recreate the existing project without deleting its data. The first switch downloads a complete image; subsequent updates reuse unchanged layers.
 
 ### Optional local builds
 

@@ -15,7 +15,8 @@ force the app to show an update-required screen before reading the catalogue.
 # Model 17: dated personal watched marks (personal.watched_at) superseded by
 # newer Kodi playback, Kodi resume points taking precedence over play counts,
 # and admin-only MariaDB device credentials for paired clients.
-DATA_MODEL_VERSION = 17
+# Model 18: persisted manual collection member positions and revisioned ordering.
+DATA_MODEL_VERSION = 18
 
 # Contract 2 requires the bounded rich-detail batch endpoint used by iOS.
 # Keep contract 1 available for older installed app versions.
