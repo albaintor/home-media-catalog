@@ -35,6 +35,9 @@ contract and keep the discovery handshake backwards-readable.
 | GET | `/media/{id}` | Media details, identifiers, editions, per-source metadata |
 | GET | `/media/{id}/artwork/{poster\|fanart}` | Protected and cached image |
 | GET | `/facets` | Genres, formats, collections, years, sources |
+| GET | `/media/{id}/artwork/tmdb-posters` | Admin: the work's multilingual TMDB poster gallery (`file_path`, `language`, size, votes); requires a unique TMDB/IMDb ID and the server TMDB key |
+| POST | `/media/{id}/artwork/tmdb-poster` | Admin: `{ "file_path": "/abc.jpg" }`; downloads that TMDB CDN poster (w780), verifies the JPEG and stores it as the custom poster |
+| GET | `/news?scope=physical\|streaming&region=FR&language=fr[&refresh=true]` | Editorial news from fixed publisher RSS/Atom feeds and TMDB physical releases (physical scope), classified with the iOS tag taxonomy; cached 12 h per scope/region, a failing source keeps its previous rows and is reported in `warnings` |
 | POST | `/connections/mariadb/test` | Read-only MariaDB configuration test without saving |
 | POST | `/connections/kodi/test` | HTTP/JSON-RPC test, Kodi version, and playback permission without saving |
 | POST | `/connections/tmdb/test` | Test the server-configured TMDB key without a request body or client-side secret |

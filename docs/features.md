@@ -36,6 +36,39 @@ depends on the checked-out branch, server compatibility, network source and devi
   release checks](../THIRD_PARTY_NOTICES.md). An experimental dynamic-FFmpeg
   dependency does not make every transitive library App Store compliant.
 
+## Web parity with iOS 2.9 (December 2026)
+
+The web interface now offers the following iOS features:
+
+- **Catalogue options:** popularity and original-title sorting (title/year
+  default to ascending, other criteria to descending), sections by year, genre,
+  public rating or personal rating, optional IMDb/TMDB, personal-rating and
+  popularity poster badges, original titles in the grid, chronological
+  collection contents, an alphabetical fast-scroll index (left or right), and a
+  switch to show streaming-only titles kept just for a rating or watched state
+  (hidden by default, as on iPhone).
+- **Collections and lists:** a *Collections* browser (manual collections and,
+  optionally, imported sagas) sortable by name, creation, last change, title
+  count, rating or personal rating, in grid or list mode, with creation,
+  renaming and deletion. The list browser has the same sort/display controls,
+  list contents can be sorted by the date a title was added, and media menus
+  show the three most recently edited lists and collections first.
+- **TMDB poster gallery:** *Edit media → Choose a TMDB poster* shows every TMDB
+  poster with a language filter; the chosen poster is stored by the server.
+- **Streaming:** title sheets show the verified YouTube trailers and teasers.
+- **News tab:** physical-release and streaming news from Blu-ray.com,
+  High-Def Digest, AlloCiné, Écran Large, Deadline, What's on Netflix and
+  Soompi, plus regional TMDB physical releases. The server reads the feeds
+  (browsers cannot read cross-origin RSS). Search, source and tag filters
+  (show only / hide topics), grid/list/detailed modes, an article sheet with the
+  RSS text, and an unread badge kept in the browser.
+
+Not ported, because they depend on the iPhone: camera barcode scanning and
+cover OCR with on-device AI, MEMC and the native video player, Apple
+Translation and Apple Intelligence summaries of news, the Streaming
+Availability arrivals/departures feed (its key is stored on the device only)
+and iOS notifications.
+
 ## Native Streaming and Kodi Remote navigation (iOS `streaming` branch)
 
 The **Streaming** system tab now has two segments at the top:

@@ -400,6 +400,11 @@ def main():
                 page.locator("#deep-search").uncheck()
                 assert requests[-1].get("format") == ["4K", "HDR10+", "Dolby Atmos"]
                 page.locator("#search").fill("démonstration")
+                # Like iOS, choosing title sorting selects ascending order.
+                # Toggle twice: the explicit direction must survive a reload.
+                expect(page.locator("#sort-order")).to_have_text("↑ Croissant")
+                page.locator("#sort-order").click()
+                expect(page.locator("#sort-order")).to_have_text("↓ Décroissant")
                 page.locator("#sort-order").click()
                 page.locator("#toggle-filters").click()
                 page.evaluate("scrollTo(0,0)")
