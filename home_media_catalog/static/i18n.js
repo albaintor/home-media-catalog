@@ -651,7 +651,29 @@ const EN = {
   "Sans genre": "No genre",
   "Non noté": "Not rated",
   "Note IMDb / TMDB": "IMDb / TMDB rating",
-  "Popularité TMDB": "TMDB popularity"
+  "Popularité TMDB": "TMDB popularity",
+  "Collections": "Collections",
+  "VOS REGROUPEMENTS": "YOUR GROUPINGS",
+  "Fermer les collections": "Close collections",
+  "Date de création": "Creation date",
+  "Dernière modification": "Last modified",
+  "Nombre de titres": "Number of titles",
+  "Trier les collections": "Sort collections",
+  "Trier les listes": "Sort lists",
+  "Afficher en liste": "Show as a list",
+  "Afficher en grille": "Show as a grid",
+  "☷ Liste": "☷ List",
+  "▦ Grille": "▦ Grid",
+  "Inclure les collections importées": "Include imported collections",
+  "＋ Nouvelle collection": "＋ New collection",
+  "Aucune collection. Créez-en une pour regrouper vos films et séries.": "No collections yet. Create one to group your movies and series.",
+  "Récemment utilisées": "Recently used",
+  "Toutes les listes": "All lists",
+  "Date d’ajout à la liste": "Date added to list",
+  "Cette collection n’est pas visible avec les filtres actuels.": "This collection is not visible with the current filters.",
+  "Collection supprimée.": "Collection deleted.",
+  "Supprimer la collection sans supprimer les fiches ?": "Delete the collection without deleting its titles?",
+  "Nouveau nom de la collection": "New collection name"
 };
 const KEY = 'media_catalog_language';
 const stored = (() => { try { return localStorage.getItem(KEY); } catch { return null; } })();
@@ -663,6 +685,7 @@ export const displayLocale = () => language === 'en' ? 'en-US' : 'fr-FR';
 export const currentLanguage = () => language;
 
 const PATTERNS = [
+  [/^(\d+) titres?( · importée)?( · .+)?$/, (_, n, imported, rest) => n + (n === '1' ? ' title' : ' titles') + (imported ? ' · imported' : '') + (rest || '')],
   [/^(\d[\d\s,.]*) titres · (\d[\d\s,.]*) fichiers et éditions · (\d+) sources?$/, (_, a, b, c) => a + ' titles · ' + b + ' files and editions · ' + c + ' sources'],
   [/^(\d[\d\s,.]*) résultats?( · ajoutés depuis 30 jours)?$/, (_, n, recent) => n + ' results' + (recent ? ' · added in the last 30 days' : '')],
   [/^(\d[\d\s,.]*) \/ (\d[\d\s,.]*) titres affichés$/, (_, a, b) => a + ' / ' + b + ' titles displayed'],

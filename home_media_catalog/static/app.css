@@ -1079,3 +1079,16 @@ dialog::backdrop{background:#080b13e0;backdrop-filter:none}
 #results.sectioned-results{display:flex;flex-direction:column;gap:30px}
 .catalogue-section-header{position:sticky;top:0;z-index:3;display:flex;align-items:baseline;gap:10px;margin:0 0 14px;padding:10px 2px;background:linear-gradient(var(--bg) 75%,transparent);font-size:18px}
 .catalogue-section-header small{color:var(--muted);font-size:12px;font-weight:500}
+/* List/collection browsers: grid or compact rows, recent menu groups. */
+.container-browser-toolbar{flex-wrap:wrap}
+.container-browser-toolbar label{min-width:180px}
+.list-selector-cards.list-browser-rows{display:flex;flex-direction:column;gap:8px;overflow:visible}
+.list-browser-rows .list-choice-row{flex:none;width:100%;max-width:none}
+.collection-browser-grid .collection-browser-entry{display:flex;flex-direction:column;gap:2px;min-width:0}
+.list-browser-rows .collection-browser-entry{flex-direction:row;align-items:center}
+.collection-browser-entry>.list-choice-row{flex:none}
+.list-browser-rows .collection-browser-entry>.list-choice-row{flex:1}
+.collection-browser-actions{display:flex;gap:12px;justify-content:flex-end;padding:0 4px}
+.collection-browser-ratings{display:flex;gap:5px;flex-wrap:wrap;margin-top:3px}
+.collection-browser-ratings .collection-rating{font-size:10px;padding:2px 6px}
+.media-actions-group-label{margin:8px 10px 3px;color:var(--muted);font-size:10px;letter-spacing:.4px;text-transform:uppercase}

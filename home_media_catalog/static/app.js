@@ -135,7 +135,7 @@ function updateFormatSelections() {
   $('format-selection-count').textContent=state.formats.length?`${state.formats.length} sélectionné${state.formats.length>1?'s':''} · filtres cumulés (ET)`:'Sélectionnez plusieurs formats pour les cumuler (ET).';
 }
 
-const state = {csrf:null,role:'read',view:savedView==='list'?'list':'grid',order:preferences.order==='asc'?'asc':'desc',limit:60,recent:preferences.recent===true,formats:[],deepSearch:preferences.deepSearch===true,facets:null,players:[],tmdbAvailable:false,jobs:[],activityPollBusy:false,activityWasRunning:false,personalUpdateState:null,personalRemoteFailure:false,personalPollBusy:false,personalSaveCount:0,seq:0,controller:null,detail:null,detailSeq:0,personalSeq:0,personalPending:new Set(),quickPending:new Set(),enrichingIds:new Set(),personSearch:null,seasons:[],playbackDraft:null,playbackMediaId:null,listId:typeof preferences.listId==='string'?preferences.listId:null,listItems:[],listRevision:0,listSort:['position','title','year','date_added','rating','user_rating'].includes(preferences.listSort)?preferences.listSort:'position',listOrder:preferences.listOrder==='desc'?'desc':'asc',listTotal:0,listSeq:0,items:[],ids:new Set(),nextOffset:0,total:0,hasMore:false,loading:false,loadError:false};
+const state = {csrf:null,role:'read',view:savedView==='list'?'list':'grid',order:preferences.order==='asc'?'asc':'desc',limit:60,recent:preferences.recent===true,formats:[],deepSearch:preferences.deepSearch===true,facets:null,players:[],tmdbAvailable:false,jobs:[],activityPollBusy:false,activityWasRunning:false,personalUpdateState:null,personalRemoteFailure:false,personalPollBusy:false,personalSaveCount:0,seq:0,controller:null,detail:null,detailSeq:0,personalSeq:0,personalPending:new Set(),quickPending:new Set(),enrichingIds:new Set(),personSearch:null,seasons:[],playbackDraft:null,playbackMediaId:null,listId:typeof preferences.listId==='string'?preferences.listId:null,listItems:[],listRevision:0,listSort:['position','title','year','date_added','membership_added','rating','user_rating'].includes(preferences.listSort)?preferences.listSort:'position',listOrder:preferences.listOrder==='desc'?'desc':'asc',listTotal:0,listSeq:0,items:[],ids:new Set(),nextOffset:0,total:0,hasMore:false,loading:false,loadError:false};
 state.multi={source_type:[],genre:[],watch_status:[]};
 // Reuse the native 0–10 / 0.5-point dual-handle rating semantics.
 const cataloguePublicRating = bindRatingRange('catalog-rating', () => loadMedia());
@@ -167,6 +167,22 @@ state.showStreamingPersonal=preferences.showStreamingPersonal===true;
   const saved=preferences.gridDisplay&&typeof preferences.gridDisplay==='object'?preferences.gridDisplay:{};
   state.gridDisplay={originalTitles:saved.originalTitles===true,publicRating:saved.publicRating!==false,
     userRating:saved.userRating===true,popularity:saved.popularity===true};
+}
+// List and collection browsers: persistent sort and display, as on iOS.
+const listBrowserSorts=['title','created_at','updated_at','count'];
+const collectionBrowserSorts=['title','created_at','updated_at','count','rating','user_rating'];
+state.listBrowserSort=listBrowserSorts.includes(preferences.listBrowserSort)?preferences.listBrowserSort:'title';
+state.listBrowserOrder=preferences.listBrowserOrder==='desc'?'desc':'asc';
+state.listBrowserGrid=preferences.listBrowserGrid!==false;
+state.collectionBrowserSort=collectionBrowserSorts.includes(preferences.collectionBrowserSort)?preferences.collectionBrowserSort:'title';
+state.collectionBrowserOrder=preferences.collectionBrowserOrder==='desc'?'desc':'asc';
+state.collectionBrowserExternal=preferences.collectionBrowserExternal===true;
+state.collectionBrowserGrid=preferences.collectionBrowserGrid!==false;
+// The three most recently edited destinations come first in media menus.
+{
+  const saved=preferences.recentDestinations&&typeof preferences.recentDestinations==='object'?preferences.recentDestinations:{};
+  const ids=value=>Array.isArray(value)?value.filter(id=>typeof id==='string'&&id).slice(0,30):[];
+  state.recentDestinations={lists:ids(saved.lists),collections:ids(saved.collections)};
 }
 
 function multiOptions(name) {
@@ -224,7 +240,7 @@ function renderCollectionPicker() {
 }
 function savePreferences() {
   if(!filtersRestored)return;
-  writeStorage(preferenceKey,JSON.stringify({filters:Object.fromEntries(filterIds.map(id=>[id,$(id).value])),multiFilters:state.multi,groupBy:state.groupBy,mergeEquivalentCollections:state.mergeEquivalentCollections,collectionDefaultsVersion:2,collections:state.collections,internalCollectionsOnly:state.internalCollectionsOnly,formats:state.formats,deepSearch:state.deepSearch,ratingRanges:{public:cataloguePublicRating.get(),personal:cataloguePersonalRating.get()},order:state.order,recent:state.recent,view:state.view,listId:state.listId,listSort:state.listSort,listOrder:state.listOrder,sectionBy:state.sectionBy,sortOriginalTitle:state.sortOriginalTitle,collectionYearAscending:state.collectionYearAscending,showStreamingPersonal:state.showStreamingPersonal,gridDisplay:state.gridDisplay,listBrowserSort:state.listBrowserSort,listBrowserOrder:state.listBrowserOrder,listBrowserGrid:state.listBrowserGrid,collectionBrowserSort:state.collectionBrowserSort,collectionBrowserOrder:state.collectionBrowserOrder,collectionBrowserExternal:state.collectionBrowserExternal,recentDestinations:state.recentDestinations}));
+  writeStorage(preferenceKey,JSON.stringify({filters:Object.fromEntries(filterIds.map(id=>[id,$(id).value])),multiFilters:state.multi,groupBy:state.groupBy,mergeEquivalentCollections:state.mergeEquivalentCollections,collectionDefaultsVersion:2,collections:state.collections,internalCollectionsOnly:state.internalCollectionsOnly,formats:state.formats,deepSearch:state.deepSearch,ratingRanges:{public:cataloguePublicRating.get(),personal:cataloguePersonalRating.get()},order:state.order,recent:state.recent,view:state.view,listId:state.listId,listSort:state.listSort,listOrder:state.listOrder,sectionBy:state.sectionBy,sortOriginalTitle:state.sortOriginalTitle,collectionYearAscending:state.collectionYearAscending,showStreamingPersonal:state.showStreamingPersonal,gridDisplay:state.gridDisplay,listBrowserSort:state.listBrowserSort,listBrowserOrder:state.listBrowserOrder,listBrowserGrid:state.listBrowserGrid,collectionBrowserSort:state.collectionBrowserSort,collectionBrowserOrder:state.collectionBrowserOrder,collectionBrowserExternal:state.collectionBrowserExternal,collectionBrowserGrid:state.collectionBrowserGrid,recentDestinations:state.recentDestinations}));
 }
 function syncBrowseOptionControls() {
   $('section-by').value=state.sectionBy;
@@ -1097,6 +1113,13 @@ function mediaWatchActions(item) {
   }
   return `<button type="button" data-quick-action="watch" data-watched="${item.watch_status==='watched'?'false':'true'}">${item.watch_status==='watched'?'○ Marquer comme non vu':'✓ Marquer comme vu'}</button>`;
 }
+// Recently edited destinations first, then the remaining ones.
+function destinationButtons(kind,entries,render) {
+  const {recent,others}=recentFirst(kind,entries||[]);
+  if(!recent.length)return others.map(render).join('');
+  return `<p class="media-actions-group-label">Récemment utilisées</p>${recent.map(render).join('')}`+
+    (others.length?`<p class="media-actions-group-label">${kind==='lists'?'Toutes les listes':'Toutes les collections'}</p>${others.map(render).join('')}`:'');
+}
 function positionMediaActions(trigger) {
   const menu=$('media-actions-popover');
   if(!menu.matches(':popover-open')||!trigger?.isConnected)return;
@@ -1130,8 +1153,8 @@ async function openMediaActions(trigger) {
     menu.insertAdjacentHTML('beforeend',
       '<details class="media-actions-lists"><summary>＋ Ajouter à une collection <span aria-hidden="true">›</span></summary><div class="media-actions-list-choices">'+
       '<button type="button" data-quick-action="new-manual">＋ Nouvelle collection</button>'+
-      state.manualCollections.map(c=>'<button type="button" data-quick-manual="'+esc(c.id)+'"'+
-        (assigned.has(c.id)?' disabled':'')+'>'+(assigned.has(c.id)?'✓ ':'')+esc(c.name)+'</button>').join('')+
+      destinationButtons('collections',state.manualCollections,c=>'<button type="button" data-quick-manual="'+esc(c.id)+'"'+
+        (assigned.has(c.id)?' disabled':'')+'>'+(assigned.has(c.id)?'✓ ':'')+esc(c.name)+'</button>')+
       '</div></details>');
   }
   menu.showPopover();
@@ -1144,7 +1167,7 @@ async function openMediaActions(trigger) {
     if(menu.dataset.mediaId!==id||!menu.matches(':popover-open'))return;
     menu.querySelector('.media-actions-list-choices').innerHTML=
       '<button type="button" data-quick-action="new-list">＋ Nouvelle liste</button>'+
-      lists.map(list=>`<button type="button" class="media-action-list" data-quick-list="${esc(list.id)}">${listThumbnail(list)}<span>${esc(list.name)}</span></button>`).join('');
+      destinationButtons('lists',lists,list=>`<button type="button" class="media-action-list" data-quick-list="${esc(list.id)}">${listThumbnail(list)}<span>${esc(list.name)}</span></button>`);
     attachImageFallbacks(menu);
     positionMediaActions(trigger);
   }catch(e){
@@ -1229,6 +1252,7 @@ async function quickAddToList(id,listId) {
   state.quickPending.add(id);
   try{
     await api(`lists/${encodeURIComponent(listId)}/items`,{method:'POST',body:JSON.stringify({media_id:id})});
+    recordRecentDestination('lists',listId);
     toast('Média ajouté à la liste.');
     await refreshHomeListThumbnails();
     if($('lists-dialog').open)await loadList();
@@ -1243,6 +1267,7 @@ async function quickCreateList(id) {
   try{
     const list=await api('lists',{method:'POST',body:JSON.stringify({name:name.trim()})});
     await api(`lists/${encodeURIComponent(list.id)}/items`,{method:'POST',body:JSON.stringify({media_id:id})});
+    recordRecentDestination('lists',list.id);
     toast('Liste créée et média ajouté.');
     await refreshHomeListThumbnails();
     if($('lists-dialog').open)await openLists();
@@ -3068,6 +3093,7 @@ async function quickAddToManual(mediaID,collectionID) {
     await api('collections/'+encodeURIComponent(collectionID)+'/items',{
       method:'POST',body:JSON.stringify({media_ids:[mediaID]})
     });
+    recordRecentDestination('collections',collectionID);
     await loadMedia();
     if(state.detail?.id===mediaID&&$('detail-dialog').open) {
       renderDetail(await api('media/'+encodeURIComponent(mediaID)));
@@ -4790,6 +4816,66 @@ document.addEventListener('click',async event=>{
 });
 $('connections-button').addEventListener('click',connections);
 $('lists-button').addEventListener('click',()=>openLists());
+$('collections-button').addEventListener('click',()=>openCollectionsBrowser());
+// List and collection browser controls (sort, direction, grid/list).
+document.addEventListener('change',event=>{
+  const target=event.target;
+  if(target.id==='list-browser-sort'||target.id==='collection-browser-sort') {
+    const kind=target.id.startsWith('list')?'list':'collection';
+    state[kind+'BrowserSort']=target.value;
+    state[kind+'BrowserOrder']=target.value==='title'?'asc':'desc';
+    savePreferences();
+    if(kind==='list')void openLists();else renderCollectionsBrowser();
+  } else if(target.id==='collection-browser-external') {
+    state.collectionBrowserExternal=target.checked;
+    savePreferences();
+    renderCollectionsBrowser();
+  }
+});
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-container-order],[data-container-view],[data-browse-collection],[data-rename-collection],[data-delete-collection],#collection-browser-create');
+  if(!button)return;
+  const kind=button.dataset.containerOrder||button.dataset.containerView;
+  if(button.dataset.containerOrder) {
+    state[kind+'BrowserOrder']=state[kind+'BrowserOrder']==='asc'?'desc':'asc';
+  } else if(button.dataset.containerView) {
+    state[kind+'BrowserGrid']=!state[kind+'BrowserGrid'];
+  }
+  if(kind) {
+    savePreferences();
+    if(kind==='list')await openLists();else renderCollectionsBrowser();
+    return;
+  }
+  if(button.dataset.browseCollection){await openCollectionInCatalogue(button.dataset.browseCollection);return;}
+  if(state.role!=='admin')return;
+  if(button.id==='collection-browser-create') {
+    $('collections-dialog').close();
+    await createManualCollection();
+    return;
+  }
+  const id=button.dataset.renameCollection||button.dataset.deleteCollection;
+  const collection=(state.indexedCollections||[]).find(c=>c.id===id&&c.is_manual);
+  if(!collection)return;
+  try {
+    if(button.dataset.renameCollection) {
+      const name=localizedPrompt('Nouveau nom de la collection',collection.name);
+      if(!name?.trim()||name.trim()===collection.name)return;
+      await api('collections/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({name:name.trim()})});
+      recordRecentDestination('collections',id);
+    } else {
+      if(!localizedConfirm('Supprimer la collection sans supprimer les fiches ?'))return;
+      await api('collections/'+encodeURIComponent(id),{method:'DELETE'});
+      forgetRecentDestination('collections',id);
+      if(state.openCollection===id)state.openCollection=null;
+      toast('Collection supprimée.');
+    }
+    state.indexedCollections=await api('collections');
+    state.manualCollections=state.indexedCollections.filter(c=>c.is_manual);
+    renderCollectionsBrowser();
+    renderCollectionPicker();
+    if(state.groupBy==='collection')void loadMedia();
+  }catch(e){toast(e.message);}
+});
 $('create-list-button').addEventListener('click',()=>openLists(state.listId,{create:true}));
 $('logout-button').addEventListener('click',async()=>{try{await api('auth/session',{method:'DELETE'});showLogin();}catch(e){toast(e.message);}});
 $('grid-view').addEventListener('click',()=>setView('grid')); $('list-view').addEventListener('click',()=>setView('list'));
@@ -4919,6 +5005,7 @@ async function createManualCollection(mediaID=null) {
   if(!name?.trim())return;
   try {
     const collection=await api('collections',{method:'POST',body:JSON.stringify({name:name.trim()})});
+    recordRecentDestination('collections',collection.id);
     if(typeof mediaID==='string'&&mediaID) {
       await api('collections/'+encodeURIComponent(collection.id)+'/items',{
         method:'POST',body:JSON.stringify({media_ids:[mediaID]})
@@ -4928,8 +5015,8 @@ async function createManualCollection(mediaID=null) {
     if($('detail-dialog').open)$('detail-dialog').close();
     state.openCollection=null;
     state.groupBy='collection';
-    $('group-by').value='collection';
-    $('merge-collections-label').hidden=false;
+    state.sectionBy='';
+    syncBrowseOptionControls();
     await loadMedia();
     enterCollection(collection.id);
     toast('Collection créée.');
@@ -4970,6 +5057,7 @@ $('manual-rename-button').addEventListener('click',async()=>{
   if(!name?.trim())return;
   try {
     await api('collections/'+encodeURIComponent(collection.id),{method:'PATCH',body:JSON.stringify({name:name.trim()})});
+    recordRecentDestination('collections',collection.id);
     await loadMedia();
   }catch(e){toast(e.message);}
 });
@@ -5018,6 +5106,7 @@ $('manual-delete-button').addEventListener('click',async()=>{
   if(!collection||!localizedConfirm('Supprimer la collection sans supprimer les fiches ?'))return;
   try {
     await api('collections/'+encodeURIComponent(collection.id),{method:'DELETE'});
+    forgetRecentDestination('collections',collection.id);
     state.openCollection=null;
     state.manualEditing=false;
     state.manualSelected.clear();
@@ -5041,6 +5130,7 @@ document.addEventListener('click',async event=>{
     try {
       await api('collections/'+encodeURIComponent(collection.id)+'/items',
         {method:'POST',body:JSON.stringify({media_ids:[add.dataset.manualAdd]})});
+      recordRecentDestination('collections',collection.id);
       await loadMedia();
       await searchManualCandidates();
     }catch(e){toast(e.message);add.disabled=false;}
@@ -5106,6 +5196,111 @@ function listThumbnail(list,extraClass=''){
   const image=list.thumbnail?`<img src="${esc(url(list.thumbnail))}" alt="" loading="lazy">`:'<span aria-hidden="true">▦</span>';
   return `<span class="list-mosaic ${extraClass}" aria-hidden="true">${image}</span>`;
 }
+// Shared list/collection browser ordering. Unknown dates or ratings always
+// come last; equal values keep a stable alphabetical order.
+function containerMetric(entry,sort) {
+  if(sort==='count')return Number(entry.item_count)||0;
+  if(sort==='created_at'||sort==='updated_at') {
+    const value=Date.parse(String((sort==='updated_at'?entry.updated_at||entry.created_at:entry.created_at)||''));
+    return Number.isFinite(value)?value:null;
+  }
+  if(sort==='rating'||sort==='user_rating') {
+    const value=Number(entry[sort==='rating'?'average_rating':'average_user_rating']);
+    return Number.isFinite(value)&&value>0?value:null;
+  }
+  return null;
+}
+function sortContainers(entries,sort,order) {
+  const descending=order==='desc';
+  return [...(entries||[])].sort((a,b)=>{
+    if(sort!=='title') {
+      const left=containerMetric(a,sort),right=containerMetric(b,sort);
+      if(left!==null||right!==null) {
+        if(left===null)return 1;
+        if(right===null)return -1;
+        if(left!==right)return descending?right-left:left-right;
+      }
+    }
+    const title=String(a.name||'').localeCompare(String(b.name||''),displayLocale(),{numeric:true,sensitivity:'base'})||
+      String(a.id).localeCompare(String(b.id));
+    return sort==='title'&&descending?-title:title;
+  });
+}
+function containerSortControls(kind,sort,order,grid) {
+  const options=[['title','Nom'],['created_at','Date de création'],['updated_at','Dernière modification'],['count','Nombre de titres'],
+    ...(kind==='collection'?[['rating','Note'],['user_rating','Ma note']]:[])];
+  return `<div class="list-toolbar container-browser-toolbar"><label>${kind==='collection'?'Trier les collections':'Trier les listes'}<select id="${kind}-browser-sort">${options.map(([value,label])=>
+    `<option value="${value}" ${value===sort?'selected':''}>${label}</option>`).join('')}</select></label><button type="button" id="${kind}-browser-order" class="secondary" data-container-order="${kind}">${order==='asc'?'↑ Croissant':'↓ Décroissant'}</button><button type="button" id="${kind}-browser-view" class="secondary" data-container-view="${kind}" aria-pressed="${!grid}" title="${grid?'Afficher en liste':'Afficher en grille'}">${grid?'☷ Liste':'▦ Grille'}</button></div>`;
+}
+function containerDateLabel(entry,sort) {
+  if(sort!=='created_at'&&sort!=='updated_at')return '';
+  const value=sort==='updated_at'?entry.updated_at||entry.created_at:entry.created_at;
+  return value?' · '+esc(date(value)):'';
+}
+function recordRecentDestination(kind,id) {
+  if(!id||!['lists','collections'].includes(kind))return;
+  state.recentDestinations[kind]=[id,...state.recentDestinations[kind].filter(value=>value!==id)].slice(0,30);
+  savePreferences();
+}
+function forgetRecentDestination(kind,id) {
+  state.recentDestinations[kind]=state.recentDestinations[kind].filter(value=>value!==id);
+  savePreferences();
+}
+// Up to three recently edited destinations, followed by the others.
+function recentFirst(kind,entries) {
+  const byID=new Map(entries.map(entry=>[entry.id,entry]));
+  const recent=state.recentDestinations[kind].map(id=>byID.get(id)).filter(Boolean).slice(0,3);
+  const recentIDs=new Set(recent.map(entry=>entry.id));
+  return {recent,others:entries.filter(entry=>!recentIDs.has(entry.id))};
+}
+// Dedicated collection index, independent of the catalogue filters.
+function collectionBrowserEntries() {
+  return sortContainers((state.indexedCollections||[]).filter(collection=>collection.is_manual||
+    state.collectionBrowserExternal&&collection.id!=='uncategorized'&&isSagaCollection(collection.name)),
+    state.collectionBrowserSort,state.collectionBrowserOrder);
+}
+function collectionBrowserCard(collection) {
+  const rating=Number(collection.average_rating),personal=Number(collection.average_user_rating);
+  const badges=[Number.isFinite(rating)&&rating>0?`<span class="collection-rating tmdb">★ ${rating.toFixed(1)}</span>`:'',
+    Number.isFinite(personal)&&personal>0?`<span class="collection-rating personal">★ ${personal.toFixed(1)}</span>`:''].join('');
+  const admin=state.role==='admin'&&collection.is_manual;
+  return `<div class="collection-browser-entry"><button type="button" class="list-choice-row" data-browse-collection="${esc(collection.id)}">${collection.artwork?`<span class="list-mosaic" aria-hidden="true"><img src="${esc(url(collection.artwork))}" alt="" loading="lazy"></span>`:'<span class="list-mosaic" aria-hidden="true">▦</span>'}<span class="list-grid-caption"><strong>${esc(collectionName(collection.name))}</strong><small class="muted">${Number(collection.item_count)||0} titre${Number(collection.item_count)>1?'s':''}${collection.is_manual?'':' · importée'}${containerDateLabel(collection,state.collectionBrowserSort)}</small>${badges?`<span class="collection-browser-ratings">${badges}</span>`:''}</span></button>${admin?`<span class="collection-browser-actions"><button type="button" class="text-button" data-rename-collection="${esc(collection.id)}">Renommer</button><button type="button" class="text-button error-text" data-delete-collection="${esc(collection.id)}">Supprimer</button></span>`:''}</div>`;
+}
+function renderCollectionsBrowser() {
+  const entries=collectionBrowserEntries();
+  $('collections-browser-content').innerHTML=`<div class="list-toolbar"><label class="deep-search-option"><input type="checkbox" id="collection-browser-external" ${state.collectionBrowserExternal?'checked':''}> Inclure les collections importées</label>${state.role==='admin'?'<button type="button" id="collection-browser-create" class="primary">＋ Nouvelle collection</button>':''}</div>${containerSortControls('collection',state.collectionBrowserSort,state.collectionBrowserOrder,state.collectionBrowserGrid)}<div class="list-selector-cards ${state.collectionBrowserGrid?'list-cover-grid':'list-browser-rows'} collection-browser-grid" role="list" aria-label="Collections">${entries.map(collectionBrowserCard).join('')||'<p class="empty-state">Aucune collection. Créez-en une pour regrouper vos films et séries.</p>'}</div>`;
+  attachImageFallbacks($('collections-browser-content'));
+}
+async function openCollectionsBrowser() {
+  try {
+    state.indexedCollections=await api('collections');
+    state.manualCollections=state.indexedCollections.filter(c=>c.is_manual);
+    renderCollectionsBrowser();
+    showDialog('collections-dialog');
+  }catch(e){toast(e.message);}
+}
+// Opening a collection uses the grouped catalogue, once every page is loaded.
+async function openCollectionInCatalogue(collectionID) {
+  const indexed=(state.indexedCollections||[]).find(c=>c.id===collectionID);
+  if(!indexed)return;
+  if($('collections-dialog').open)$('collections-dialog').close();
+  window.location.hash='#video';
+  state.openCollection=null;
+  if(state.groupBy!=='collection'||state.sectionBy) {
+    state.groupBy='collection';state.sectionBy='';
+    syncBrowseOptionControls();
+  }
+  await loadMedia();
+  const sequence=state.seq,deadline=Date.now()+20000;
+  while((state.loading||state.hasMore)&&!state.loadError&&state.seq===sequence&&Date.now()<deadline)
+    await new Promise(resolve=>setTimeout(resolve,120));
+  if(state.seq!==sequence)return;
+  const groups=collectionGroups(state.items);
+  const group=groups.find(entry=>entry.id===indexed.id)||
+    groups.find(entry=>entry.title&&collectionSelectionKey(entry.title)===collectionSelectionKey(indexed.name));
+  if(group)enterCollection(group.id);
+  else toast('Cette collection n’est pas visible avec les filtres actuels.');
+}
 function renderHomeListThumbnails(lists){
   const container=$('home-list-thumbnails');
   if(!container)return;
@@ -5124,11 +5319,11 @@ async function chooseList() {
 }
 async function openLists(selected=state.listId,{create=false}={}) {
   try {
-    const lists=await api('lists');renderHomeListThumbnails(lists);state.listId=lists.some(l=>l.id===selected)?selected:lists[0]?.id;
+    const lists=sortContainers(await api('lists'),state.listBrowserSort,state.listBrowserOrder);renderHomeListThumbnails(lists);state.listId=lists.some(l=>l.id===selected)?selected:lists[0]?.id;
     savePreferences();
     const current=lists.find(l=>l.id===state.listId);const admin=state.role==='admin';
     const newListForm=admin?`<form id="new-list-form" class="inline-form" ${current&&!create?'hidden':''}><label>Nom de la liste<input name="name" required maxlength="120" placeholder="Films à voir"></label><button class="primary" type="submit">Créer la liste</button></form>`:'';
-    $('lists-content').innerHTML=`<div class="list-toolbar"><label>Liste<select id="selected-list">${lists.map(l=>`<option data-name="${esc(l.name)}" value="${esc(l.id)}" ${l.id===state.listId?'selected':''}>${esc(l.name)} · ${l.item_count}</option>`).join('')||'<option>Aucune liste</option>'}</select></label>${admin?'<button id="new-list-toggle" class="secondary">+ Nouvelle liste</button>':''}</div><div class="list-selector-cards list-cover-grid" role="group" aria-label="Choix de la liste">${lists.map(l=>`<button type="button" class="list-choice-row ${l.id===state.listId?'is-selected':''}" data-select-list="${esc(l.id)}" aria-pressed="${l.id===state.listId}">${listThumbnail(l)}<span class="list-grid-caption"><strong>${esc(l.name)}</strong><small class="muted">${l.watched_count??0} / ${l.item_count} vus</small></span></button>`).join('')}</div>${!admin?'<p class="metadata-status hint">Accès en lecture seule : utilisez le jeton administrateur pour créer une liste ou modifier son contenu.</p>':''}<p class="hint">Ajoutez des films et des séries, puis choisissez leur ordre dans chaque liste. Ces sélections sont conservées après les synchronisations.</p>${newListForm}${current?`<div class="list-toolbar"><p class="hint">${esc(current.description||'Votre sélection, dans l’ordre que vous choisissez.')}</p>${admin?'<button id="rename-list" class="text-button">Renommer</button><button id="delete-list" class="text-button">Supprimer</button>':''}</div><div class="list-toolbar"><label>Tri<select id="list-sort"><option value="position">Ordre manuel</option><option value="title">Titre</option><option value="year">Année</option><option value="date_added">Date d’ajout</option><option value="rating">Note</option><option value="user_rating">Votre note</option></select></label><button id="list-sort-order" class="secondary">${state.listOrder==='asc'?'↑ Croissant':'↓ Décroissant'}</button>${admin?'<button id="list-add-button" class="primary">+ Ajouter des médias</button>':''}</div>${admin?'<section id="list-search-area" class="list-search-area" hidden><label>Rechercher dans le catalogue<input id="list-search" type="search" placeholder="Titre, personne, genre…" autocomplete="off"></label><div id="list-search-results" aria-live="polite"></div></section>':''}<p id="list-count" class="hint"></p><div id="list-items" class="saved-list-items" aria-live="polite"></div><button id="list-load-more" class="secondary" hidden>Charger la suite</button>`:'<p class="empty-state">Créez une liste pour organiser vos prochains visionnages.</p>'}`;
+    $('lists-content').innerHTML=`<div class="list-toolbar"><label>Liste<select id="selected-list">${lists.map(l=>`<option data-name="${esc(l.name)}" value="${esc(l.id)}" ${l.id===state.listId?'selected':''}>${esc(l.name)} · ${l.item_count}</option>`).join('')||'<option>Aucune liste</option>'}</select></label>${admin?'<button id="new-list-toggle" class="secondary">+ Nouvelle liste</button>':''}</div>${containerSortControls('list',state.listBrowserSort,state.listBrowserOrder,state.listBrowserGrid)}<div class="list-selector-cards ${state.listBrowserGrid?'list-cover-grid':'list-browser-rows'}" role="group" aria-label="Choix de la liste">${lists.map(l=>`<button type="button" class="list-choice-row ${l.id===state.listId?'is-selected':''}" data-select-list="${esc(l.id)}" aria-pressed="${l.id===state.listId}">${listThumbnail(l)}<span class="list-grid-caption"><strong>${esc(l.name)}</strong><small class="muted">${l.watched_count??0} / ${l.item_count} vus${containerDateLabel(l,state.listBrowserSort)}</small></span></button>`).join('')}</div>${!admin?'<p class="metadata-status hint">Accès en lecture seule : utilisez le jeton administrateur pour créer une liste ou modifier son contenu.</p>':''}<p class="hint">Ajoutez des films et des séries, puis choisissez leur ordre dans chaque liste. Ces sélections sont conservées après les synchronisations.</p>${newListForm}${current?`<div class="list-toolbar"><p class="hint">${esc(current.description||'Votre sélection, dans l’ordre que vous choisissez.')}</p>${admin?'<button id="rename-list" class="text-button">Renommer</button><button id="delete-list" class="text-button">Supprimer</button>':''}</div><div class="list-toolbar"><label>Tri<select id="list-sort"><option value="position">Ordre manuel</option><option value="title">Titre</option><option value="year">Année</option><option value="date_added">Date d’ajout</option><option value="membership_added">Date d’ajout à la liste</option><option value="rating">Note</option><option value="user_rating">Votre note</option></select></label><button id="list-sort-order" class="secondary">${state.listOrder==='asc'?'↑ Croissant':'↓ Décroissant'}</button>${admin?'<button id="list-add-button" class="primary">+ Ajouter des médias</button>':''}</div>${admin?'<section id="list-search-area" class="list-search-area" hidden><label>Rechercher dans le catalogue<input id="list-search" type="search" placeholder="Titre, personne, genre…" autocomplete="off"></label><div id="list-search-results" aria-live="polite"></div></section>':''}<p id="list-count" class="hint"></p><div id="list-items" class="saved-list-items" aria-live="polite"></div><button id="list-load-more" class="secondary" hidden>Charger la suite</button>`:'<p class="empty-state">Créez une liste pour organiser vos prochains visionnages.</p>'}`;
     attachImageFallbacks($('lists-content'));
     showDialog('lists-dialog');
     if(current){$('list-sort').value=state.listSort;await loadList();}
@@ -5193,7 +5388,7 @@ document.addEventListener('submit',async event=>{
       const name=String(data.get('name')).trim();if(!name)return;
       const list=await api('lists',{method:'POST',body:JSON.stringify({name})});
       if(id==='choose-new-list'){
-        const mid=state.detail.id;await api(`lists/${list.id}/items`,{method:'POST',body:JSON.stringify({media_id:mid})});
+        const mid=state.detail.id;await api(`lists/${list.id}/items`,{method:'POST',body:JSON.stringify({media_id:mid})});recordRecentDestination('lists',list.id);
         $('choose-list-dialog').close();renderDetail(await api(`media/${mid}`));await refreshHomeListThumbnails();toast('Liste créée et média ajouté.');
       }else await openLists(list.id);
     }
@@ -5210,7 +5405,7 @@ document.addEventListener('click',async event=>{
     if(button.id==='remove-internal-edition'){await chooseInternalEdition(state.detail.id);return;}
     if(button.dataset.chooseList){
       button.disabled=true;const mid=state.detail.id;
-      await api(`lists/${button.dataset.chooseList}/items`,{method:'POST',body:JSON.stringify({media_id:mid})});
+      await api(`lists/${button.dataset.chooseList}/items`,{method:'POST',body:JSON.stringify({media_id:mid})});recordRecentDestination('lists',button.dataset.chooseList);
       $('choose-list-dialog').close();renderDetail(await api(`media/${mid}`));if($('lists-dialog').open)await openLists();else await refreshHomeListThumbnails();toast('Média ajouté à la liste.');
     }
     if(button.id==='new-list-toggle'){$('new-list-form').hidden=false;$('new-list-form').elements.name.focus();}
@@ -5219,10 +5414,10 @@ document.addEventListener('click',async event=>{
       const name=localizedPrompt('Nom de la liste',$('selected-list').selectedOptions[0].textContent.replace(/ · \d+$/,''));
       if(name?.trim()){const existing=(await api('lists')).find(l=>l.id===state.listId);await api(`lists/${state.listId}`,{method:'PUT',body:JSON.stringify({name:name.trim(),description:existing.description})});await openLists();}
     }
-    if(button.id==='delete-list'&&localizedConfirm('Supprimer cette liste ? Les médias restent dans le catalogue.')){await api(`lists/${state.listId}`,{method:'DELETE'});await openLists();}
+    if(button.id==='delete-list'&&localizedConfirm('Supprimer cette liste ? Les médias restent dans le catalogue.')){await api(`lists/${state.listId}`,{method:'DELETE'});forgetRecentDestination('lists',state.listId);await openLists();}
     if(button.id==='list-load-more'){button.disabled=true;await loadList({append:true});}
     if(button.id==='list-sort-order'){state.listOrder=state.listOrder==='asc'?'desc':'asc';button.textContent=state.listOrder==='asc'?'↑ Croissant':'↓ Décroissant';savePreferences();await loadList();}
-    if(button.dataset.addListMedia){button.disabled=true;await api(`lists/${state.listId}/items`,{method:'POST',body:JSON.stringify({media_id:button.dataset.addListMedia})});await loadList();await refreshHomeListThumbnails();await searchList();}
+    if(button.dataset.addListMedia){button.disabled=true;await api(`lists/${state.listId}/items`,{method:'POST',body:JSON.stringify({media_id:button.dataset.addListMedia})});recordRecentDestination('lists',state.listId);await loadList();await refreshHomeListThumbnails();await searchList();}
     if(button.dataset.removeListMedia){button.disabled=true;await api(`lists/${state.listId}/items/${button.dataset.removeListMedia}`,{method:'DELETE'});await loadList();await refreshHomeListThumbnails();if($('list-search')?.value)await searchList();}
     if(button.dataset.moveList){button.disabled=true;await moveList(button.dataset.moveList,Number(button.dataset.direction));await refreshHomeListThumbnails();}
     if(button.dataset.copyFile){

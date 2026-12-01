@@ -58,7 +58,7 @@
       </nav>
       <nav class="main-actions" aria-label="Actions">
         <label class="language-control header-language" for="header-language"><span class="visually-hidden">Langue / Language</span><select id="header-language" data-language-select aria-label="Langue / Language"><option value="fr">FR</option><option value="en">EN</option></select></label>
-        <button id="lists-button" class="quiet">Mes listes</button>
+        <button id="lists-button" class="quiet">Mes listes</button><button id="collections-button" class="quiet">Collections</button>
         <button id="music-player-restore" class="quiet music-player-restore" type="button" aria-label="Afficher le lecteur musical" title="Afficher le lecteur musical" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>Lecteur</span>
         </button>
@@ -473,6 +473,7 @@
     <button id="network-browser-more" class="secondary" type="button" hidden>Afficher la suite</button>
   </dialog>
   <dialog id="lists-dialog" class="lists-dialog"><button class="dialog-close" data-close="lists-dialog" aria-label="Fermer les listes">×</button><p class="eyebrow">VOTRE SÉLECTION</p><h2>Mes listes</h2><div id="lists-content"></div></dialog>
+  <dialog id="collections-dialog" class="lists-dialog"><button class="dialog-close" data-close="collections-dialog" aria-label="Fermer les collections">×</button><p class="eyebrow">VOS REGROUPEMENTS</p><h2>Collections</h2><div id="collections-browser-content"></div></dialog>
   <dialog id="choose-list-dialog" class="small-dialog"><button class="dialog-close" data-close="choose-list-dialog" aria-label="Fermer l’ajout aux listes">×</button><h2>Ajouter à une liste</h2><div id="choose-list-content"></div></dialog>
   <dialog id="play-dialog" class="small-dialog playback-dialog" aria-labelledby="play-title"><button class="dialog-close" data-close="play-dialog" aria-label="Fermer les options de lecture">×</button><h2 id="play-title"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="14" rx="2"/><path d="M9.5 8v6l5-3z"/><path d="M9 21h6"/></svg>Lire sur…</h2><div id="play-content"></div></dialog>
   <dialog id="trailers-dialog" class="small-dialog" aria-labelledby="trailers-title"><button class="dialog-close" data-close="trailers-dialog" aria-label="Fermer les bandes-annonces">×</button><h2 id="trailers-title">Bandes-annonces</h2><div id="trailers-content"></div></dialog>
