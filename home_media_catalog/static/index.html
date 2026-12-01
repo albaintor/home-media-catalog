@@ -170,9 +170,20 @@
             <label class="deep-search-option"><input id="deep-search" type="checkbox"> Recherche avancée <small>Synopsis, acteurs, genres et autres métadonnées</small></label>
             <label>Regrouper<select id="group-by"><option value="">Aucun</option><option value="collection">Collection</option></select></label>
             <label class="deep-search-option" id="merge-collections-label"><input type="checkbox" id="merge-collections"> Fusionner les noms de collections équivalents</label>
-            <label>Tri<select id="sort"><option value="date_added">Date d’ajout</option><option value="date_modified">Date de modification</option><option value="title">Titre</option><option value="year">Année</option><option value="rating">Note</option><option value="user_rating">Votre note</option><option value="last_played">Dernière lecture</option></select></label>
+            <label class="deep-search-option" id="collection-year-label"><input type="checkbox" id="collection-year-ascending"> Trier le contenu des collections par année</label>
+            <label>Sections<select id="section-by"><option value="">Aucune</option><option value="year">Année</option><option value="genre">Genre</option><option value="rating">Note publique</option><option value="user_rating">Ma note</option></select></label>
+            <label>Tri<select id="sort"><option value="date_added">Date d’ajout</option><option value="date_modified">Date de modification</option><option value="title">Titre</option><option value="year">Année</option><option value="rating">Note</option><option value="user_rating">Votre note</option><option value="popularity">Popularité</option><option value="last_played">Dernière lecture</option></select></label>
+            <label class="deep-search-option" id="sort-original-title-label" hidden><input type="checkbox" id="sort-original-title"> Trier par titre original</label>
             <button id="sort-order" class="sort-order" aria-label="Inverser le sens du tri">↓ Décroissant</button>
           </div>
+          <fieldset class="catalogue-display-options">
+            <legend>Affichage</legend>
+            <label class="deep-search-option"><input type="checkbox" id="show-original-titles"> Afficher les titres originaux</label>
+            <label class="deep-search-option"><input type="checkbox" id="show-public-rating"> Afficher la note IMDb / TMDB</label>
+            <label class="deep-search-option"><input type="checkbox" id="show-user-rating"> Afficher ma note</label>
+            <label class="deep-search-option"><input type="checkbox" id="show-popularity"> Afficher la popularité</label>
+            <label class="deep-search-option"><input type="checkbox" id="show-streaming-personal"> Afficher les titres streaming vus ou notés <small>Titres conservés uniquement pour une note ou un état de visionnage</small></label>
+          </fieldset>
                 </section>
       </details>
       <div class="results-heading"><span id="result-count" aria-live="polite"></span><button id="reset-filters" class="text-button" hidden>Effacer les filtres</button></div>

@@ -1064,3 +1064,18 @@ dialog::backdrop{background:#080b13e0;backdrop-filter:none}
 .edition-source-languages{display:block;margin:5px 0 0 20px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 .edition-provider-logos{display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px;max-width:100%}
 .edition-provider-logos .streaming-logo{width:27px;height:27px;background:transparent;border:0;padding:0}
+
+/* iOS parity: optional grid indicators, display options and sections. */
+.catalogue-display-options{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);min-width:0}
+.catalogue-display-options legend{padding:0 6px;color:var(--muted);font-size:10px;letter-spacing:.3px}
+.catalogue-display-options .deep-search-option{min-height:36px;padding:4px 6px}
+.poster-badges{position:absolute;top:9px;right:9px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none}
+.poster-badges .rating,.poster-badges .user-rating,.poster-badges .popularity{position:static;background:#11151edb;backdrop-filter:blur(10px);padding:4px 7px;border-radius:6px;font-size:11px;font-weight:600;line-height:1.2;white-space:nowrap}
+.poster-badges .rating{color:#f0deb0}
+.poster-badges .user-rating{color:#7ed9ef}
+.poster-badges .popularity{color:#8ce0c4}
+.list-results .poster .poster-badges{display:none}
+.card-original-title{display:block;color:var(--muted);font-size:11px;font-style:italic;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#results.sectioned-results{display:flex;flex-direction:column;gap:30px}
+.catalogue-section-header{position:sticky;top:0;z-index:3;display:flex;align-items:baseline;gap:10px;margin:0 0 14px;padding:10px 2px;background:linear-gradient(var(--bg) 75%,transparent);font-size:18px}
+.catalogue-section-header small{color:var(--muted);font-size:12px;font-weight:500}

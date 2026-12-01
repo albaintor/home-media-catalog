@@ -631,7 +631,27 @@ const EN = {
   "Fermer la bibliothèque musicale": "Close the music library",
   "Lecteur audio": "Audio player",
   "Titre précédent": "Previous track",
-  "Titre suivant": "Next track"
+  "Titre suivant": "Next track",
+  "Trier le contenu des collections par année": "Sort collection contents by year",
+  "Sections": "Sections",
+  "Aucune": "None",
+  "Année": "Year",
+  "Note publique": "Public rating",
+  "Ma note": "My rating",
+  "Popularité": "Popularity",
+  "Trier par titre original": "Sort by original title",
+  "Affichage": "Display",
+  "Afficher les titres originaux": "Display original titles",
+  "Afficher la note IMDb / TMDB": "Show IMDb / TMDB rating",
+  "Afficher ma note": "Show my rating",
+  "Afficher la popularité": "Show popularity",
+  "Afficher les titres streaming vus ou notés": "Show watched or rated streaming titles",
+  "Titres conservés uniquement pour une note ou un état de visionnage": "Titles kept only for a rating or a watched state",
+  "Année inconnue": "Unknown year",
+  "Sans genre": "No genre",
+  "Non noté": "Not rated",
+  "Note IMDb / TMDB": "IMDb / TMDB rating",
+  "Popularité TMDB": "TMDB popularity"
 };
 const KEY = 'media_catalog_language';
 const stored = (() => { try { return localStorage.getItem(KEY); } catch { return null; } })();

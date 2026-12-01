@@ -155,6 +155,19 @@ state.manualSearchSeq=0;
 state.mergeEquivalentCollections=preferences.collectionDefaultsVersion===2?preferences.mergeEquivalentCollections!==false:true;
 state.searchScopeOverride=null;
 state.searchInteractionActive=false;
+// iOS parity: grid sections, original-title sorting and optional indicators.
+// Sections and collection folding are mutually exclusive, as on iPhone.
+const sectionKeys=['year','genre','rating','user_rating'];
+state.sectionBy=sectionKeys.includes(preferences.sectionBy)?preferences.sectionBy:'';
+if(state.sectionBy)state.groupBy='';
+state.sortOriginalTitle=preferences.sortOriginalTitle===true;
+state.collectionYearAscending=preferences.collectionYearAscending!==false;
+state.showStreamingPersonal=preferences.showStreamingPersonal===true;
+{
+  const saved=preferences.gridDisplay&&typeof preferences.gridDisplay==='object'?preferences.gridDisplay:{};
+  state.gridDisplay={originalTitles:saved.originalTitles===true,publicRating:saved.publicRating!==false,
+    userRating:saved.userRating===true,popularity:saved.popularity===true};
+}
 
 function multiOptions(name) {
   if(name==='watch_status')return [['unwatched','Non vus'],['in_progress','En cours'],['watched','Vus'],['unknown','Non renseigné']];
@@ -211,7 +224,26 @@ function renderCollectionPicker() {
 }
 function savePreferences() {
   if(!filtersRestored)return;
-  writeStorage(preferenceKey,JSON.stringify({filters:Object.fromEntries(filterIds.map(id=>[id,$(id).value])),multiFilters:state.multi,groupBy:state.groupBy,mergeEquivalentCollections:state.mergeEquivalentCollections,collectionDefaultsVersion:2,collections:state.collections,internalCollectionsOnly:state.internalCollectionsOnly,formats:state.formats,deepSearch:state.deepSearch,ratingRanges:{public:cataloguePublicRating.get(),personal:cataloguePersonalRating.get()},order:state.order,recent:state.recent,view:state.view,listId:state.listId,listSort:state.listSort,listOrder:state.listOrder}));
+  writeStorage(preferenceKey,JSON.stringify({filters:Object.fromEntries(filterIds.map(id=>[id,$(id).value])),multiFilters:state.multi,groupBy:state.groupBy,mergeEquivalentCollections:state.mergeEquivalentCollections,collectionDefaultsVersion:2,collections:state.collections,internalCollectionsOnly:state.internalCollectionsOnly,formats:state.formats,deepSearch:state.deepSearch,ratingRanges:{public:cataloguePublicRating.get(),personal:cataloguePersonalRating.get()},order:state.order,recent:state.recent,view:state.view,listId:state.listId,listSort:state.listSort,listOrder:state.listOrder,sectionBy:state.sectionBy,sortOriginalTitle:state.sortOriginalTitle,collectionYearAscending:state.collectionYearAscending,showStreamingPersonal:state.showStreamingPersonal,gridDisplay:state.gridDisplay,listBrowserSort:state.listBrowserSort,listBrowserOrder:state.listBrowserOrder,listBrowserGrid:state.listBrowserGrid,collectionBrowserSort:state.collectionBrowserSort,collectionBrowserOrder:state.collectionBrowserOrder,collectionBrowserExternal:state.collectionBrowserExternal,recentDestinations:state.recentDestinations}));
+}
+function syncBrowseOptionControls() {
+  $('section-by').value=state.sectionBy;
+  $('group-by').value=state.groupBy;
+  $('merge-collections-label').hidden=state.groupBy!=='collection';
+  $('collection-year-label').hidden=state.groupBy!=='collection';
+  $('collection-year-ascending').checked=state.collectionYearAscending;
+  $('sort-original-title-label').hidden=$('sort').value!=='title';
+  $('sort-original-title').checked=state.sortOriginalTitle;
+  $('show-original-titles').checked=state.gridDisplay.originalTitles;
+  $('show-public-rating').checked=state.gridDisplay.publicRating;
+  $('show-user-rating').checked=state.gridDisplay.userRating;
+  $('show-popularity').checked=state.gridDisplay.popularity;
+  $('show-streaming-personal').checked=state.showStreamingPersonal;
+}
+// The API sort field. Title sorting can follow the provider's original title.
+function effectiveSort() {
+  const sort=$('sort').value;
+  return sort==='title'&&state.sortOriginalTitle?'original_title':sort;
 }
 function updateSearchClearButton() {
   $('clear-search').hidden=!$('search').value&&!state.personSearch;
@@ -252,6 +284,7 @@ function restoreFilters() {
   $('group-by').value=state.groupBy;
   $('merge-collections').checked=state.mergeEquivalentCollections;
   $('merge-collections-label').hidden=state.groupBy!=='collection';
+  syncBrowseOptionControls();
   renderMultiFilters();
   renderCollectionPicker();
   const previousFormat=preferences.filters?.format;
@@ -578,6 +611,20 @@ function mediaPosterPath(item) {
     return '/api/v1/media/'+encodeURIComponent(item.id)+'/artwork/poster';
   return null;
 }
+// Optional grid indicators, matching the iOS display options.
+function posterBadges(item) {
+  const display=state.gridDisplay;
+  const rating=Number(item.rating),personal=Number(item.user_rating),popularity=Number(item.popularity);
+  const badges=[
+    display.publicRating&&Number.isFinite(rating)&&rating>0
+      ? `<span class="rating" title="Note IMDb / TMDB">★ ${rating.toFixed(1)}</span>`:'',
+    display.popularity&&item.popularity!=null&&Number.isFinite(popularity)&&popularity>=0
+      ? `<span class="popularity" title="Popularité TMDB">↗ ${esc(popularity.toLocaleString(displayLocale(),{maximumFractionDigits:popularity<100?1:0}))}</span>`:'',
+    display.userRating&&Number.isFinite(personal)&&personal>0
+      ? `<span class="user-rating" title="Ma note">✪ ${personal.toFixed(1)}</span>`:''
+  ].join('');
+  return badges?`<span class="poster-badges">${badges}</span>`:'';
+}
 function poster(item, detail=false) {
   const progress=item.total_seconds>0 ? Math.min(100,100*item.resume_seconds/item.total_seconds):0;
   const series=seriesProgress(item);
@@ -587,7 +634,7 @@ function poster(item, detail=false) {
     ? '<span class="state" title="Vu" aria-label="Vu">✓</span>'
     :item.watch_status==='in_progress'
     ? '<span class="state progress" title="En cours" aria-label="En cours">◐</span>':'';
-  return `<div class="poster"><span class="poster-placeholder" aria-hidden="true">${esc(item.title.slice(0,2).toUpperCase())}</span>${mediaPosterPath(item)?`<img src="${esc(url(mediaPosterPath(item)))}" alt="" ${detail?'':'loading="lazy"'}>`:''}${!detail&&item.rating?`<span class="rating">★ ${Number(item.rating).toFixed(1)}</span>`:''}${!detail?stateIcon:''}${(series?.partial||progress>0&&item.watch_status==='in_progress')?`<span class="progress-track ${series?.partial?'series-track':''}"><span style="width:${series?.partial?100*series.watched/series.total:progress}%"></span></span>`:''}</div>`;
+  return `<div class="poster"><span class="poster-placeholder" aria-hidden="true">${esc(item.title.slice(0,2).toUpperCase())}</span>${mediaPosterPath(item)?`<img src="${esc(url(mediaPosterPath(item)))}" alt="" ${detail?'':'loading="lazy"'}>`:''}${!detail?posterBadges(item):''}${!detail?stateIcon:''}${(series?.partial||progress>0&&item.watch_status==='in_progress')?`<span class="progress-track ${series?.partial?'series-track':''}"><span style="width:${series?.partial?100*series.watched/series.total:progress}%"></span></span>`:''}</div>`;
 }
 const formatLogos = {'4K':['4k','video'],'Blu-ray 4K':['bluray4k','disc'],'8K':['8k','video'],'1080p':['1080p','video'],'720p':['720p','video'],'3D':['3d','video'],'Blu-ray 3D':['3d','disc'],'Blu-ray':['bluray','disc'],'DVD':['dvd','disc'],'Dolby Vision':['vision','hdr'],'HDR10':['hdr10','hdr'],'HDR10+':['hdr10plus','hdr'],'HLG':['hlg','hdr'],'Dolby Atmos':['atmos','audio'],'Dolby TrueHD':['truehd','audio'],'DTS-HD MA':['dtshdma','audio'],'DTS-HD':['dtshd','audio'],'DTS:X':['dtsx','audio'],'DTS':['dts','audio'],'Dolby Digital':['dd','audio'],'Dolby Digital+':['ddplus','audio'],'AAC':['aac','audio'],'FLAC':['flac','audio'],'Opus':['opus','audio']};
 
@@ -1021,11 +1068,15 @@ function openPlayback() {
   if(players.length)startPlaybackKodiStatus(players);
 }
 $('play-dialog').addEventListener('close',stopPlaybackKodiStatus);
+function cardTitle(item) {
+  const original=String(item.original_title||'').trim();
+  return state.gridDisplay.originalTitles&&original?original:item.title;
+}
 function card(item) {
   const meta=[item.year,kindLabels[item.kind]].filter(Boolean);
   const roles=state.personSearch&&(item.matched_roles||[]).filter(role=>typeof role==='string'&&role.trim());
   const credit=roles?.length?`<span class="matched-person-role" title="${esc(roles.join(' · '))}">${esc(tr('Rôle'))} : ${esc(roles.join(' · '))}</span>`:'';
-  const markup = `<button class="media-card" data-media="${esc(item.id)}" aria-label="${esc(item.title)}, ${esc(watchDisplayLabel(item))}${roles?.length?', rôle : '+esc(roles.join(' · ')):''}">${poster(item)}<span><span class="card-title">${esc(item.title)}</span>${credit}<span class="card-meta">${meta.map(v=>`<span>${esc(v)}</span>`).join('<span aria-hidden="true">·</span>')}</span><span class="format-badges compact">${formatBadges(item.formats,true)}</span><span class="card-meta">${badges(item)}</span></span>${state.view==='list'?`<span class="list-status">${esc(watchDisplayLabel(item))}<br>${item.rating?`★ ${Number(item.rating).toFixed(1)} · `:''}${date(item.date_added)}</span>`:''}</button>`;
+  const markup = `<button class="media-card" data-media="${esc(item.id)}" aria-label="${esc(item.title)}, ${esc(watchDisplayLabel(item))}${roles?.length?', rôle : '+esc(roles.join(' · ')):''}">${poster(item)}<span><span class="card-title">${esc(cardTitle(item))}</span>${credit}<span class="card-meta">${meta.map(v=>`<span>${esc(v)}</span>`).join('<span aria-hidden="true">·</span>')}</span><span class="format-badges compact">${formatBadges(item.formats,true)}</span><span class="card-meta">${badges(item)}</span></span>${state.view==='list'?`<span class="list-status">${esc(watchDisplayLabel(item))}<br>${item.rating?`★ ${Number(item.rating).toFixed(1)} · `:''}${date(item.date_added)}</span>`:''}</button>`;
   return `<div class="media-card-entry">${markup}<button type="button" class="media-actions-trigger" data-media-actions="${esc(item.id)}" aria-label="Actions pour ${esc(item.title)}" title="Actions pour ${esc(item.title)}" aria-haspopup="dialog" aria-controls="media-actions-popover" aria-expanded="false">⋯</button></div>`;
 }
 
@@ -1245,7 +1296,11 @@ document.addEventListener('scroll',event=>{
 
 function attachImageFallbacks(root) { root.querySelectorAll('img').forEach(img=>{img.addEventListener('error',()=>img.classList.add('failed'),{once:true});}); }
 function currentParams(offset=0) {
-  const params=new URLSearchParams({limit:state.groupBy==='collection'?200:state.limit,offset,sort:$('sort').value,order:state.order});
+  const complete=state.groupBy==='collection'||!!state.sectionBy;
+  const params=new URLSearchParams({limit:complete?200:state.limit,offset,sort:effectiveSort(),order:state.order});
+  // As on iOS, streaming-only titles kept just for a rating or watched state
+  // stay out of the main catalogue unless explicitly requested.
+  if(!state.showStreamingPersonal)params.set('include_streaming_personal','false');
   for (const [id,name] of [['search','q'],['kind','kind']]) if ($(id).value) params.set(name,$(id).value);
   // Selecting a canonical saga name includes its source-specific aliases.
   const wanted=new Set(state.collections.map(collectionSelectionKey));
@@ -1303,9 +1358,11 @@ function updateFilterState() {
   const count=['search','kind'].filter(id=>$(id).value).length + state.collections.length + Number(state.internalCollectionsOnly)
     + multiNames.reduce((total,name)=>total+state.multi[name].length,0)
     + state.formats.length + Number(state.recent) + Number(state.deepSearch) + Number(!!state.groupBy)
+    + Number(!!state.sectionBy) + Number(state.showStreamingPersonal)
     + Number(cataloguePublicRating.get().min>0||cataloguePublicRating.get().max<10)
     + Number(cataloguePersonalRating.get().min>0||cataloguePersonalRating.get().max<10);
   $('filter-count').textContent=count || '';
+  $('sort-original-title-label').hidden=$('sort').value!=='title';
   $('reset-filters').hidden=!count;
   const quickStatus=state.multi.watch_status.length===1?state.multi.watch_status[0]:'';
   document.querySelectorAll('[data-quick]').forEach(b=>b.classList.toggle('active', b.dataset.quick==='recent'?state.recent:b.dataset.quick==='all'?!state.recent&&!quickStatus:!state.recent&&b.dataset.quick===quickStatus));
@@ -1333,6 +1390,11 @@ function collectionMetric(items, field) {
   if(field==='year') {
     const years=values.map(Number).filter(value=>Number.isFinite(value)&&value>0);
     return years.length?Math.max(...years):null;
+  }
+  if(field==='popularity') {
+    // Like iOS, a collection ranks by its most popular title.
+    const metrics=values.map(Number).filter(value=>Number.isFinite(value)&&value>=0);
+    return metrics.length?Math.max(...metrics):null;
   }
   const timestamps=values.map(value=>Date.parse(String(value))).filter(Number.isFinite);
   return timestamps.length?Math.max(...timestamps):null;
@@ -1654,6 +1716,12 @@ function renderCards(items, append=false) {
     if($('collection-position').checked&&ordered?.member_order) {
       const positions=new Map(ordered.member_order.map((id,index)=>[id,index]));
       items=[...items].sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
+    } else if(state.collectionYearAscending) {
+      // iOS default: a saga reads chronologically, unknown years last.
+      items=[...items].sort((a,b)=>{
+        const yearA=Number(a.year)>0?Number(a.year):Infinity,yearB=Number(b.year)>0?Number(b.year):Infinity;
+        return yearA-yearB||String(a.title||'').localeCompare(String(b.title||''),displayLocale(),{numeric:true});
+      });
     }
     if(editable&&state.manualEditing) {
       items=items.map(item=>item);
@@ -1670,11 +1738,53 @@ function renderCards(items, append=false) {
     }
     append=false;
   }
+  if(state.sectionBy) {
+    renderSections(state.items);
+    return;
+  }
   root.className=state.view==='grid'?'poster-grid':'list-results';
   const template=document.createElement('template'); template.innerHTML=items.map(card).join('');
   attachImageFallbacks(template.content);
   if(!append) root.replaceChildren();
   root.append(template.content);
+}
+// Header-delimited sections (year, genre or rating buckets), like iOS.
+// Ranks sort first; missing values always come last.
+function catalogueSections(items, key) {
+  const sections=new Map();
+  const add=(item,id,rank,title)=>{
+    if(!sections.has(id))sections.set(id,{id,rank,title,items:[]});
+    sections.get(id).items.push(item);
+  };
+  for(const item of items) {
+    if(key==='year') {
+      const year=Number(item.year);
+      if(Number.isFinite(year)&&year>0)add(item,'year:'+year,-year,String(year));
+      else add(item,'year:none',Infinity,tr('Année inconnue'));
+    } else if(key==='genre') {
+      const genres=[...new Map((item.genres||[]).map(value=>String(value||'').trim()).filter(Boolean)
+        .map(value=>[collectionFold(value),value])).entries()];
+      if(!genres.length)add(item,'genre:none',Infinity,tr('Sans genre'));
+      for(const [identity,label] of genres)add(item,'genre:'+identity,0,label);
+    } else {
+      const value=Number(item[key]);
+      if(Number.isFinite(value)&&value>0) {
+        const bucket=Math.min(9,Math.max(0,Math.floor(value)));
+        add(item,key+':'+bucket,-bucket,bucket===9?'9 – 10':`${bucket} – ${bucket+1}`);
+      } else add(item,key+':none',Infinity,tr('Non noté'));
+    }
+  }
+  return [...sections.values()].sort((a,b)=>a.rank-b.rank||
+    a.title.localeCompare(b.title,displayLocale(),{numeric:true,sensitivity:'base'}));
+}
+function renderSections(items) {
+  const root=$('results');
+  root.className='sectioned-results';
+  const container=state.view==='grid'?'poster-grid':'list-results';
+  root.innerHTML=catalogueSections(items,state.sectionBy).map(section=>
+    `<section class="catalogue-section" aria-label="${esc(section.title)}"><h3 class="catalogue-section-header">${esc(section.title)} <small>${section.items.length.toLocaleString(displayLocale())}</small></h3><div class="${container}">${section.items.map(card).join('')}</div></section>`
+  ).join('');
+  attachImageFallbacks(root);
 }
 // Return to exactly the same position in the grouped collection grid.
 let collectionReturnPosition=null;
@@ -1765,15 +1875,15 @@ async function loadMedia({append=false}={}) {
     if (!append&&!page.items.length&&!(state.groupBy==='collection'&&visibleGroups.length)) {
       const empty=!state.facets?.sources.length || state.facets.sources.every(s=>!s.item_count);
       $('results').innerHTML=`<div class="empty-state"><span class="empty-icon" aria-hidden="true">▦</span><h2>${empty?'Votre bibliothèque commence ici.':'Aucun titre ne correspond.'}</h2><p>${empty?'Connectez la base Kodi ou importez un export CLZ Movies.':'Modifiez les filtres ou essayez un autre mot.'}</p>${state.role==='admin'&&empty?'<button class="primary" data-action="connections">Ajouter une source →</button>':'<button class="secondary" data-action="reset">Effacer les filtres</button>'}</div>`;
-    } else renderCards(state.groupBy==='collection'?state.items:added,append);
+    } else renderCards(state.groupBy==='collection'||state.sectionBy?state.items:added,append);
   } catch (e) { if (e.name!=='AbortError'&&seq===state.seq) {state.loadError=true;error(e.message);} }
   finally {
     if(seq===state.seq) {
       state.loading=false;
       $('results').setAttribute('aria-busy','false');
       updateLoadingState();observeMore();
-      // Every group must include all matches, not only the first 60 results.
-      if(state.groupBy==='collection'&&state.hasMore&&!state.loadError) {
+      // Every group or section must include all matches, not only the first page.
+      if((state.groupBy==='collection'||state.sectionBy)&&state.hasMore&&!state.loadError) {
         Promise.resolve().then(()=>{if(seq===state.seq)loadMedia({append:true});});
       }
     }
@@ -2220,6 +2330,7 @@ function searchLocalPerson(name,tmdbId='',imdbId='') {
   $('search').value=person;
   updateSearchClearButton();
   $('sort').value='title';
+  syncBrowseOptionControls();
   state.order='asc';
   $('sort-order').textContent='↑ Croissant';
   updateFormatSelections();
@@ -2234,7 +2345,10 @@ function reset() {
   for(const name of multiNames)state.multi[name]=[];
   state.groupBy='collection';state.openCollection=null;$('group-by').value='collection';
   state.mergeEquivalentCollections=true;$('merge-collections').checked=true;
-  $('merge-collections-label').hidden=false;
+  // Like iOS, display preferences for ratings survive a filter reset.
+  state.sectionBy='';state.sortOriginalTitle=false;state.collectionYearAscending=true;
+  state.showStreamingPersonal=false;state.gridDisplay={...state.gridDisplay,originalTitles:false};
+  syncBrowseOptionControls();
   renderMultiFilters();
   cataloguePublicRating.set(0,10);cataloguePersonalRating.set(0,10);
   state.formats=[];state.deepSearch=false;$('deep-search').checked=false;
@@ -4724,7 +4838,43 @@ $('toggle-search-scope').addEventListener('blur',event=>{
   if(event.relatedTarget===$('search'))return;
   endSearchScopeInteraction();
 });
-['kind','sort'].forEach(id=>$(id).addEventListener('change',()=>{loadMedia();}));
+$('kind').addEventListener('change',()=>{loadMedia();});
+$('sort').addEventListener('change',()=>{
+  // Same default direction as iOS when choosing a new criterion.
+  const sort=$('sort').value;
+  state.order=sort==='title'||sort==='year'?'asc':'desc';
+  $('sort-order').textContent=state.order==='asc'?'↑ Croissant':'↓ Décroissant';
+  syncBrowseOptionControls();
+  loadMedia();
+});
+$('sort-original-title').addEventListener('change',()=>{
+  state.sortOriginalTitle=$('sort-original-title').checked;
+  loadMedia();
+});
+$('section-by').addEventListener('change',()=>{
+  state.sectionBy=$('section-by').value;
+  if(state.sectionBy){state.groupBy='';state.openCollection=null;}
+  syncBrowseOptionControls();
+  loadMedia();
+});
+$('collection-year-ascending').addEventListener('change',()=>{
+  state.collectionYearAscending=$('collection-year-ascending').checked;
+  savePreferences();
+  if(state.groupBy==='collection'&&state.openCollection!==null)renderCards(state.items);
+});
+$('show-streaming-personal').addEventListener('change',()=>{
+  state.showStreamingPersonal=$('show-streaming-personal').checked;
+  loadMedia();
+});
+for(const [id,key] of [['show-original-titles','originalTitles'],['show-public-rating','publicRating'],
+  ['show-user-rating','userRating'],['show-popularity','popularity']]) {
+  $(id).addEventListener('change',()=>{
+    state.gridDisplay={...state.gridDisplay,[key]:$(id).checked};
+    savePreferences();
+    // Display-only: redraw the loaded cards without another request.
+    if(state.items.length)renderCards(state.items);
+  });
+}
 $('collection-internal-only').addEventListener('change',()=>{
   state.internalCollectionsOnly=$('collection-internal-only').checked;
   state.openCollection=null;
@@ -4750,7 +4900,8 @@ $('collection-clear').addEventListener('click',()=>{
 });
 $('group-by').addEventListener('change',()=>{
   state.groupBy=$('group-by').value;state.openCollection=null;
-  $('merge-collections-label').hidden=state.groupBy!=='collection';
+  if(state.groupBy)state.sectionBy='';
+  syncBrowseOptionControls();
   loadMedia();
 });
 $('merge-collections').addEventListener('change',()=>{
