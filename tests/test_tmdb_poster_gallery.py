@@ -66,7 +66,7 @@ def make_app(tmp_path, token="test-tmdb-token"):
     )
     store = app.state.store
     store.initialize()
-    source = store.save_source({"name": "Kodi", "type": "kodi"})["id"]
+    source = store.save_source({"name": "CLZ", "type": "clz"})["id"]
     store.apply_snapshot(
         source, [Record("film", "movie", "Gallery film", year=1999, identifiers={"tmdb": "603"})]
     )
