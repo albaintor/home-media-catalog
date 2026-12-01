@@ -1924,6 +1924,7 @@ class Store:
             # Only changed/removed works need their metadata and FTS rebuilt.
             # A no-op snapshot must not rewrite thousands of SQLite rows.
             affected = set()
+            affected_series = set()
             seen = set()
             resolved = {}
             inserted = updated = unchanged = conflicts = reassigned = 0
@@ -1970,6 +1971,12 @@ class Store:
                     unchanged += 1
                     continue
                 affected.add(work_id)
+                # A new or moved episode also changes its existing series,
+                # even though its own work is not in existing_works yet.
+                if record.kind == "episode":
+                    affected_series.add(payload.get("parent_id"))
+                    if existing:
+                        affected_series.add(json.loads(existing["payload"]).get("parent_id"))
                 conn.execute(
                     "INSERT INTO records(id,work_id,source_id,external_key,payload) VALUES(?,?,?,?,?) ON CONFLICT(source_id,external_key) DO UPDATE SET work_id=excluded.work_id,payload=excluded.payload",
                     (record_id, work_id, source_id, record.external_key, encoded),
@@ -1990,7 +1997,10 @@ class Store:
                     conn.execute("DELETE FROM records WHERE id=?", (row["id"],))
                     removed_work_ids.add(row["work_id"])
                     affected.add(row["work_id"])
-                    title = json.loads(row["payload"]).get("title") or key
+                    removed_payload = json.loads(row["payload"])
+                    if removed_payload.get("kind") == "episode":
+                        affected_series.add(removed_payload.get("parent_id"))
+                    title = removed_payload.get("title") or key
                     if title not in removed_title_set:
                         removed_title_set.add(title)
                         if len(removed_titles) < 20:
@@ -2035,7 +2045,7 @@ class Store:
                             "(SELECT list_id FROM list_items WHERE work_id=?)",
                             (work_id,),
                         )
-            self._touch(conn, affected & existing_works)
+            self._touch(conn, (affected | affected_series) & existing_works)
             if deleted or reassigned:
                 self._prune(conn)
             # Includes legacy works imported before title matching existed. Only
