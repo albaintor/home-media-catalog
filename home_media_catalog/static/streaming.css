@@ -226,3 +226,4 @@
 .streaming-category-reorder button{min-width:2.1rem;min-height:2rem}
 .streaming-category-unselected{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.7rem}
 .streaming-category-unselected strong{flex-basis:100%}
+.streaming-trailer-meta{color:var(--muted);font-size:11px;font-weight:500;margin-top:-3px}

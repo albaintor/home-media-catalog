@@ -1132,6 +1132,19 @@ function renderTitleDetails(title,full=null,loading=false,error='') {
     (posterURL(s.poster_path,'w185')?'<img loading="lazy" alt="" src="'+esc(posterURL(s.poster_path,'w185'))+'">':'')+
     '<span><strong>'+esc(s.title||('Season '+s.number))+'</strong><small>'+
     esc((s.episode_count||0)+' episodes')+'</small></span></div>').join('');
+  // Verified TMDB YouTube trailers/teasers, as in the iOS title sheet.
+  const trailerKeys=new Set();
+  const trailers=(Array.isArray(data.trailers)?data.trailers:[]).filter(video=>
+    video&&typeof video.key==='string'&&/^[A-Za-z0-9_-]{11}$/.test(video.key)&&
+    !trailerKeys.has(video.key)&&trailerKeys.add(video.key)).slice(0,8).map(video=>
+    '<a class="media-trailer-card" href="https://www.youtube.com/watch?v='+video.key+
+    '" target="_blank" rel="noopener noreferrer" aria-label="'+esc(video.name||'Trailer')+' : YouTube">'+
+    '<span class="media-trailer-image"><img src="https://i.ytimg.com/vi/'+video.key+
+    '/mqdefault.jpg" loading="lazy" alt=""><span class="media-trailer-play" aria-hidden="true">▶</span></span>'+
+    '<span>'+esc(video.name||'Trailer')+'</span>'+
+    '<small class="streaming-trailer-meta">'+esc([video.type==='Teaser'?'Teaser':'Bande-annonce',
+      video.official?'Officielle':'',video.language?video.language.toUpperCase():''].filter(Boolean).join(' · '))+
+    '</small></a>').join('');
   const rating=Number(data.rating||title.rating)||0;
   const personal=personalRatingFor(title);
   const popularity=popularityIndex(data)??popularityIndex(title);
@@ -1164,6 +1177,7 @@ function renderTitleDetails(title,full=null,loading=false,error='') {
     (genres?'<div class="streaming-detail-genres">'+genres+'</div>':'')+
     (body?'<section class="streaming-detail-section"><h3>Synopsis</h3><p class="synopsis">'+esc(body)+'</p></section>':
       loading?'<p class="streaming-detail-loading">Loading synopsis…</p>':'')+
+    (trailers?'<section class="streaming-detail-section"><h3>Bandes-annonces</h3><div class="media-trailer-row">'+trailers+'</div></section>':'')+
     (cast?'<section class="streaming-detail-section"><h3>Cast</h3><div class="streaming-cast-track">'+cast+'</div></section>':'')+
     (creators?'<section class="streaming-detail-section"><h3>Crew</h3><p>'+creators+'</p></section>':'')+
     (seasons?'<section class="streaming-detail-section"><h3>Seasons</h3><div class="streaming-seasons">'+seasons+'</div></section>':'')+

@@ -684,7 +684,8 @@ const EN = {
   "Sans langue": "No language",
   "Chargement des affiches TMDB…": "Loading TMDB posters…",
   "Aucune affiche TMDB.": "No TMDB posters.",
-  "Illustrations fournies par TMDB. L’affiche choisie remplace l’illustration du film ou de la série à l’enregistrement.": "Artwork provided by TMDB. The chosen poster replaces the movie or series artwork when you save."
+  "Illustrations fournies par TMDB. L’affiche choisie remplace l’illustration du film ou de la série à l’enregistrement.": "Artwork provided by TMDB. The chosen poster replaces the movie or series artwork when you save.",
+  "Officielle": "Official"
 };
 const KEY = 'media_catalog_language';
 const stored = (() => { try { return localStorage.getItem(KEY); } catch { return null; } })();
