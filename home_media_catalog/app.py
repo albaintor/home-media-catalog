@@ -4135,24 +4135,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tags=["Sources"],
         dependencies=[Depends(writable)],
     )
-    async def scan_kodi_source(source_id: str, player_id: str | None = None):
+    async def scan_kodi_source(
+        source_id: str, player_id: str | None = None,
+        all_players: bool = False, mariadb_only: bool = False,
+    ):
         source = await asyncio.to_thread(store.source, source_id)
         if not source:
             raise HTTPException(404, "Unknown source.")
         if source["type"] != "kodi":
             raise HTTPException(422, "Only Kodi sources can be scanned.")
+        if player_id and all_players:
+            raise HTTPException(422, "Choose one Kodi player or all players, not both.")
         if player_id:
             player = await asyncio.to_thread(store.player, player_id)
             if not player or player["source_id"] != source_id:
                 raise HTTPException(422, "Kodi player is not associated with the selected source.")
+            players = [player]
         else:
-            all_players = await asyncio.to_thread(store.players)
-            chosen = next((p for p in all_players if p["source_id"] == source_id), None)
+            candidates = await asyncio.to_thread(store.players)
+            chosen = [p for p in candidates if p["source_id"] == source_id]
             if not chosen:
                 raise HTTPException(422, "Configure a Kodi JSON-RPC player for this source.")
-            player = await asyncio.to_thread(store.player, chosen["id"])
+            players = [
+                await asyncio.to_thread(store.player, p["id"])
+                for p in (chosen if all_players else chosen[:1])
+            ]
         try:
-            return await sync.submit_scan(source_id, player)
+            return await sync.submit_scans(source_id, players, mariadb_only=mariadb_only)
         except BusyError as exc:
             raise HTTPException(409, str(exc)) from exc
         except ValueError as exc:

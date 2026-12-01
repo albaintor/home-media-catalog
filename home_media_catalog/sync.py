@@ -157,7 +157,8 @@ class SyncManager:
     async def submit_scan(self, source_id: str, player: dict) -> dict[str, Any]:
         return await self.submit_scans(source_id, [player])
 
-    async def submit_scans(self, source_id: str, players: list[dict]) -> dict[str, Any]:
+    async def submit_scans(self, source_id: str, players: list[dict], *,
+                           mariadb_only: bool = False) -> dict[str, Any]:
         """Reserve one job per source, scanning all configured instances first."""
         if source_id in self.active:
             raise BusyError("Une actualisation est déjà en cours pour cette source.")
@@ -166,20 +167,25 @@ class SyncManager:
             raise ValueError("Source Kodi inconnue ou désactivée.")
         if not players or any(player["source_id"] != source_id for player in players):
             raise ValueError("Aucune instance Kodi valide pour cette source.")
+        if mariadb_only and not (
+            source["config"].get("host") and source["config"].get("username")
+        ):
+            raise ValueError("Configure MariaDB before requesting a SQL snapshot.")
         self.active.add(source_id)
         try:
             job = await asyncio.to_thread(self.store.new_job, source_id, "kodi_scan")
         except Exception:
             self.active.discard(source_id)
             raise
-        task = asyncio.create_task(self._run_scan(job, source, players))
+        task = asyncio.create_task(self._run_scan(job, source, players, mariadb_only=mariadb_only))
         self.tasks.add(task)
         self.scan_tasks.add(task)
         task.add_done_callback(self.tasks.discard)
         task.add_done_callback(self.scan_tasks.discard)
         return job
 
-    async def _run_scan(self, job: dict, source: dict, players: list[dict]) -> None:
+    async def _run_scan(self, job: dict, source: dict, players: list[dict], *,
+                        mariadb_only: bool = False) -> None:
         try:
             await asyncio.to_thread(self.store.start_job, job["id"])
             scanned, warnings = [], []
@@ -197,13 +203,22 @@ class SyncManager:
                                 raise KodiScanUnavailable("Kodi JSON-RPC ping did not respond.")
                     method = await scan_until_finished(player["config"])
                     scanned.append({"name": player["name"], "method": method})
+                    self.last_reachable_kodi_players[source["id"]] = player["id"]
                 except (KodiUnavailable, TimeoutError) as exc:
                     offline_player_ids.add(player["id"])
                     warnings.append(f"{player['name']} : {exc}")
                 except KodiScanUnavailable as exc:
+                    offline_player_ids.add(player["id"])
                     warnings.append(f"{player['name']} : {exc}")
                 await asyncio.to_thread(
                     self.store.update_job_progress, job["id"], "kodi_scanning", index + 1, total
+                )
+            if not scanned and not (
+                source["config"].get("host") and source["config"].get("username")
+            ):
+                raise ConnectorError(
+                    "Aucune analyse Kodi confirmée et aucun repli MariaDB configuré. "
+                    + "; ".join(warnings)
                 )
             phase = "kodi_scan_finished" if scanned else "kodi_sql_fallback"
             await asyncio.to_thread(self.store.update_job_progress, job["id"], phase)
@@ -214,6 +229,7 @@ class SyncManager:
                 scan_triggered=bool(scanned),
                 scan_info={"kodi_scanned_players": scanned, "kodi_scan_warnings": warnings},
                 offline_player_ids=offline_player_ids,
+                mariadb_only=mariadb_only,
             )
         except ConnectorError as exc:
             await asyncio.to_thread(self.store.finish_job, job["id"], error=str(exc))
