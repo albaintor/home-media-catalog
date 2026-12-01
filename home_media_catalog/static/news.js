@@ -38,8 +38,10 @@ function writeJSON(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage is optional */ }
 }
 function defaultRegion() {
-  try { return new Intl.Locale(navigator.language || 'fr-FR').maximize().region || 'FR'; }
-  catch { return 'FR'; }
+  try {
+    const region = new Intl.Locale(navigator.language || 'fr-FR').maximize().region || '';
+    return /^[A-Z]{2}$/.test(region) ? region : 'FR';
+  } catch { return 'FR'; }
 }
 const saved = readJSON(PREFERENCES, {});
 const strings = value => Array.isArray(value) ? value.filter(item => typeof item === 'string').slice(0, 200) : [];
@@ -214,8 +216,8 @@ function updateBadge() {
   badge.textContent = total > 99 ? '99+' : String(total);
 }
 
-async function load(scope = prefs.scope, refresh = false, silent = false) {
-  if (state.loading[scope] && !refresh) return state.loading[scope];
+async function load(scope = prefs.scope, {refresh = false, silent = false, force = false} = {}) {
+  if (state.loading[scope] && !refresh && !force) return state.loading[scope];
   const language = displayLocale().slice(0, 2).toLowerCase() === 'fr' ? 'fr' : 'en';
   const params = new URLSearchParams({scope, region: prefs.region, language});
   if (refresh) params.set('refresh', 'true');
@@ -226,7 +228,8 @@ async function load(scope = prefs.scope, refresh = false, silent = false) {
   const task = (async () => {
     try {
       const snapshot = await api('news?' + params);
-      if (snapshot.region !== prefs.region && scope === 'physical') return;
+      // A region change superseded this request; its own request renders.
+      if (state.loading[scope] !== task) return;
       // Like iOS, the very first snapshot is a read baseline: only later
       // articles are reported as unread.
       if (readJSON(SEEN + scope, null) === null) saveSeen(scope, new Set(snapshot.items.map(item => item.id)), snapshot.items);
@@ -237,8 +240,10 @@ async function load(scope = prefs.scope, refresh = false, silent = false) {
     } catch (error) {
       if (!silent) $('news-status').textContent = tr('Actualités indisponibles : ') + error.message;
     } finally {
-      if (!silent) $('news-refresh').disabled = false;
-      delete state.loading[scope];
+      if (state.loading[scope] === task) {
+        delete state.loading[scope];
+        if (!silent) $('news-refresh').disabled = false;
+      }
     }
   })();
   state.loading[scope] = task;
@@ -249,7 +254,7 @@ let badgeTimer = null;
 function scheduleBadge() {
   clearTimeout(badgeTimer);
   badgeTimer = setTimeout(() => {
-    for (const scope of Object.keys(SCOPES)) if (!state.snapshots[scope]) void load(scope, false, true);
+    for (const scope of Object.keys(SCOPES)) if (!state.snapshots[scope]) void load(scope, {silent: true});
   }, 4000);
 }
 
@@ -321,14 +326,14 @@ export function startNews() {
     persist();
     render();
   });
-  $('news-refresh').addEventListener('click', () => void load(prefs.scope, true));
+  $('news-refresh').addEventListener('click', () => void load(prefs.scope, {refresh: true}));
   $('news-mode').addEventListener('click', () => {
     prefs.mode = MODES[(MODES.indexOf(prefs.mode) + 1) % MODES.length]; persist(); render();
   });
   $('news-region').addEventListener('change', () => {
     prefs.region = $('news-region').value; persist();
     delete state.snapshots.physical;
-    if (prefs.scope === 'physical') void load('physical');
+    void load('physical', {force: true, silent: prefs.scope !== 'physical'});
   });
   $('news-search').addEventListener('input', () => { state.query = $('news-search').value; render(); });
   $('news-mark-read').addEventListener('click', () => {
