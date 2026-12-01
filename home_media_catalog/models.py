@@ -164,6 +164,9 @@ class InternalMediaInput(StrictModel):
     allow_duplicate: bool = False
     companion_edition_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
     id: str = Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+    # Work UUID already used by an offline-first client. Applied only when
+    # the edition creates a new work; an existing work always takes precedence.
+    work_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
     kind: Literal["movie", "tvshow"] = "movie"
     title: str = Field(min_length=1, max_length=300)
     original_title: str | None = Field(default=None, max_length=300)

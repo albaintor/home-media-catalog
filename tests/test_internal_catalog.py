@@ -858,3 +858,34 @@ def test_confirmed_companion_disc_and_scan_replacement(store):
     with pytest.raises(ValueError, match="barcode changed"):
         store.update_internal_edition(wrong["id"], "Blu-ray", "036000291452",
                                       replace_scanned_metadata=True)
+
+
+def test_new_internal_work_keeps_client_work_id(store):
+    """An offline-first client must not see its work re-keyed after upload."""
+    work_id = str(uuid4())
+    created = store.save_internal_media(entry(work_id=work_id))
+    assert created["id"] == work_id
+    assert store.detail(work_id) is not None
+    # A second edition of the same film joins the existing work, whatever
+    # work ID the client proposed for it.
+    other = store.save_internal_media(entry(work_id=str(uuid4()), barcode="036000291452"))
+    assert other["id"] == work_id
+
+
+def test_client_work_id_never_overrides_existing_match(store):
+    external = store.save_source({"name": "Kodi", "type": "kodi"})["id"]
+    store.apply_snapshot(external, [
+        Record("movie:9", "movie", "Internal Example", year=2024,
+               identifiers={"tmdb": "554433"})
+    ])
+    kodi_work = store.media()["items"][0]["id"]
+    created = store.save_internal_media(entry(work_id=str(uuid4())))
+    assert created["id"] == kodi_work
+
+
+def test_client_work_id_already_used_by_other_work_is_not_reused(store):
+    first = store.save_internal_media(entry(work_id=str(uuid4())))
+    created = store.save_internal_media(entry(
+        work_id=first["id"], title="Other Film", tmdb_id="998877",
+        barcode="036000291452", year=2001))
+    assert created["id"] != first["id"]

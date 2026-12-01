@@ -508,6 +508,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "streaming_state_sync",
                 "streaming_reference_unscoped",
                 "catalogue_popularity",
+                "client_work_ids",
             ],
         }
 

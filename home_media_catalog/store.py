@@ -1166,7 +1166,8 @@ class Store:
                     work_id = anchor["work_id"]
                 else:
                     work_id, _ = self._match_work(
-                        conn, record, source_type="internal"
+                        conn, record, source_type="internal",
+                        preferred_id=data.get("work_id"),
                     )
                 conn.execute(
                     "INSERT INTO records(id,work_id,source_id,external_key,payload) "
@@ -2030,6 +2031,7 @@ class Store:
         record: Record,
         exclude: str | None = None,
         source_type: str | None = None,
+        preferred_id: str | None = None,
     ) -> tuple[str, int]:
         candidates = set()
         for namespace, value in record.identifiers.items():
@@ -2089,7 +2091,13 @@ class Store:
             if len(matches) == 1:
                 return matches[0], 0
 
-        work_id = str(uuid4())
+        # Keep the client's offline work ID so its local references stay valid;
+        # never reuse an ID that already names another work.
+        work_id = preferred_id.lower() if preferred_id else str(uuid4())
+        if preferred_id and conn.execute(
+            "SELECT 1 FROM works WHERE id=?", (work_id,)
+        ).fetchone():
+            work_id = str(uuid4())
         conn.execute("INSERT INTO works(id,kind) VALUES(?,?)", (work_id, record.kind))
         return work_id, int(bool(candidates))
 
