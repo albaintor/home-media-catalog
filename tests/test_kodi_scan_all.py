@@ -50,6 +50,7 @@ def test_http_scan_invokes_kodi_jsonrpc_and_checks_scan_completion():
         "JSONRPC.Permission",
         "VideoLibrary.Scan",
     ]
+    assert calls[1][1] == {"directory": "", "showdialogs": False}
     assert [method for method, _params in calls[2:]] == ["XBMC.GetInfoBooleans"] * 3
 
 
@@ -90,3 +91,31 @@ def test_scan_all_groups_kodi_instances_by_source(client, admin):
     assert [job["id"] for job in response.json()] == ["scan-job-1"]
     submit.assert_awaited_once()
     assert client.post("/api/v1/sources/scan-all").status_code == 401
+
+
+def test_source_scan_groups_all_players_and_preserves_sql_snapshot_preference(client, admin):
+    source = client.post(
+        "/api/v1/sources", headers=admin,
+        json={"name": "Kodi", "type": "kodi",
+              "config": {"host": "nas", "username": "reader"}},
+    )
+    assert source.status_code == 201, source.text
+    sid = source.json()["id"]
+    for name in ("Living Room", "Bedroom"):
+        player = client.post("/api/v1/players", headers=admin,
+                             json={"name": name, "source_id": sid, "host": "kodi"})
+        assert player.status_code == 201, player.text
+
+    async def fake_submit(source_id, players, *, mariadb_only=False):
+        assert source_id == sid
+        assert {p["name"] for p in players} == {"Living Room", "Bedroom"}
+        assert mariadb_only
+        return {"id": "scan-job-1", "source_id": sid,
+                "created_at": "2026-10-18T00:00:00+00:00", "status": "pending"}
+
+    with patch.object(client.app.state.sync, "submit_scans", side_effect=fake_submit):
+        response = client.post(
+            f"/api/v1/sources/{sid}/scan?all_players=true&mariadb_only=true",
+            headers=admin,
+        )
+    assert response.status_code == 202, response.text

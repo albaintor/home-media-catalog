@@ -83,7 +83,7 @@ async def _websocket_scan(config: dict) -> None:
                             raise KodiScanUnavailable("WebSocket Kodi sans droit UpdateData.")
                         break
 
-                await rpc("VideoLibrary.Scan", 2, {"showdialogs": False})
+                await rpc("VideoLibrary.Scan", 2, {"directory": "", "showdialogs": False})
                 started_request = True
                 acknowledged = started = finished = False
                 async with asyncio.timeout(1800):
@@ -129,7 +129,7 @@ async def _http_scan(config: dict) -> None:
                 permissions = await rpc("JSONRPC.Permission", {})
                 if not _allowed(permissions):
                     raise KodiScanUnavailable("Kodi HTTP ne permet pas UpdateData.")
-                if await rpc("VideoLibrary.Scan", {"showdialogs": False}) != "OK":
+                if await rpc("VideoLibrary.Scan", {"directory": "", "showdialogs": False}) != "OK":
                     raise KodiScanUnavailable("Kodi HTTP a refusé VideoLibrary.Scan.")
                 started = True
             saw_scanning = False
