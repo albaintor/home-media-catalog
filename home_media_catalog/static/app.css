@@ -1101,3 +1101,11 @@ dialog::backdrop{background:#080b13e0;backdrop-filter:none}
 .tmdb-poster-choice[aria-selected=true]{border-color:var(--accent);background:#bcdb8015}
 .media-editor-artwork #media-edit-tmdb-posters{justify-self:start}
 .tmdb-poster-choice img.failed{visibility:hidden}
+/* Alphabetical fast-scroll rail. */
+.fast-scroll-rail{position:fixed;right:6px;top:50%;transform:translateY(-50%);z-index:20;display:flex;flex-direction:column;gap:1px;padding:6px 3px;border-radius:14px;background:#191f2ae6;border:1px solid var(--border);backdrop-filter:blur(8px)}
+.fast-scroll-rail.left{right:auto;left:6px}
+.fast-scroll-rail button{min-height:0;height:clamp(13px,2.6vh,22px);width:22px;padding:0;border:0;background:transparent;color:var(--muted);font-size:10px;font-weight:650;line-height:1}
+.fast-scroll-rail button:hover,.fast-scroll-rail button:focus-visible{color:var(--accent);background:var(--raised)}
+@media(max-height:560px){.fast-scroll-rail{display:none}}
+#video-page:has(#fast-scroll-rail:not([hidden]):not(.left)) #results{margin-right:26px}
+#video-page:has(#fast-scroll-rail.left:not([hidden])) #results{margin-left:26px}

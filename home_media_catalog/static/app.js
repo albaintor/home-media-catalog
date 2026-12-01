@@ -168,7 +168,8 @@ state.showStreamingPersonal=preferences.showStreamingPersonal===true;
 {
   const saved=preferences.gridDisplay&&typeof preferences.gridDisplay==='object'?preferences.gridDisplay:{};
   state.gridDisplay={originalTitles:saved.originalTitles===true,publicRating:saved.publicRating!==false,
-    userRating:saved.userRating===true,popularity:saved.popularity===true};
+    userRating:saved.userRating===true,popularity:saved.popularity===true,
+    fastScroll:saved.fastScroll!==false,fastScrollLeft:saved.fastScrollLeft===true};
 }
 // List and collection browsers: persistent sort and display, as on iOS.
 const listBrowserSorts=['title','created_at','updated_at','count'];
@@ -256,6 +257,8 @@ function syncBrowseOptionControls() {
   $('show-public-rating').checked=state.gridDisplay.publicRating;
   $('show-user-rating').checked=state.gridDisplay.userRating;
   $('show-popularity').checked=state.gridDisplay.popularity;
+  $('show-fast-scroll').checked=state.gridDisplay.fastScroll;
+  $('fast-scroll-left').checked=state.gridDisplay.fastScrollLeft;
   $('show-streaming-personal').checked=state.showStreamingPersonal;
 }
 // The API sort field. Title sorting can follow the provider's original title.
@@ -1813,6 +1816,54 @@ function renderSections(items) {
   ).join('');
   attachImageFallbacks(root);
 }
+// Alphabetical fast-scroll index (iOS parity). The server returns the exact
+// offset of a letter with the same collation as its title ORDER BY.
+const fastScrollLetters=['#',...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+function fastScrollAvailable() {
+  return state.gridDisplay.fastScroll&&['title','original_title'].includes(effectiveSort())&&
+    state.groupBy!=='collection'&&!state.sectionBy&&state.total>60;
+}
+function updateFastScrollRail() {
+  const rail=$('fast-scroll-rail');
+  const visible=fastScrollAvailable()&&!$('video-page').hidden;
+  rail.hidden=!visible;
+  rail.classList.toggle('left',state.gridDisplay.fastScrollLeft);
+  if(visible&&!rail.childElementCount)
+    rail.innerHTML=fastScrollLetters.map(letter=>`<button type="button" data-fast-scroll="${letter}" aria-label="${letter==='#'?'Début':letter}">${letter}</button>`).join('');
+}
+let fastScrollBusy=false;
+async function fastScrollTo(letter) {
+  if(fastScrollBusy||!fastScrollAvailable())return;
+  fastScrollBusy=true;
+  const sequence=state.seq,previousLimit=state.limit;
+  try {
+    let target=0;
+    if(letter!=='#') {
+      const params=currentParams(0);
+      params.set('limit','1');
+      params.set('fast_scroll_target',letter.toLowerCase());
+      const page=await api('media?'+params);
+      target=Number(page.target_offset);
+      if(!Number.isInteger(target)||target<0)return;
+    }
+    // Larger pages reach a distant letter in fewer requests.
+    state.limit=200;
+    while(state.seq===sequence&&state.items.length<=target&&state.hasMore&&!state.loadError) {
+      if(state.loading){await new Promise(resolve=>setTimeout(resolve,80));continue;}
+      await loadMedia({append:true});
+    }
+    if(state.seq!==sequence||!state.items.length)return;
+    const item=state.items[Math.min(target,state.items.length-1)];
+    const node=[...$('results').querySelectorAll('[data-media]')].find(element=>element.dataset.media===item.id);
+    (node?.closest('.media-card-entry')||node)?.scrollIntoView({block:'start',behavior:'smooth'});
+  }catch(e){if(e.name!=='AbortError')toast(e.message);}
+  finally{state.limit=previousLimit;fastScrollBusy=false;updateFastScrollRail();}
+}
+$('fast-scroll-rail').addEventListener('click',event=>{
+  const button=event.target.closest('[data-fast-scroll]');
+  if(button)void fastScrollTo(button.dataset.fastScroll);
+});
+window.addEventListener('hashchange',()=>updateFastScrollRail());
 // Return to exactly the same position in the grouped collection grid.
 let collectionReturnPosition=null;
 function enterCollection(collectionId) {
@@ -1908,7 +1959,7 @@ async function loadMedia({append=false}={}) {
     if(seq===state.seq) {
       state.loading=false;
       $('results').setAttribute('aria-busy','false');
-      updateLoadingState();observeMore();
+      updateLoadingState();observeMore();updateFastScrollRail();
       // Every group or section must include all matches, not only the first page.
       if((state.groupBy==='collection'||state.sectionBy)&&state.hasMore&&!state.loadError) {
         Promise.resolve().then(()=>{if(seq===state.seq)loadMedia({append:true});});
@@ -5023,10 +5074,12 @@ $('show-streaming-personal').addEventListener('change',()=>{
   loadMedia();
 });
 for(const [id,key] of [['show-original-titles','originalTitles'],['show-public-rating','publicRating'],
-  ['show-user-rating','userRating'],['show-popularity','popularity']]) {
+  ['show-user-rating','userRating'],['show-popularity','popularity'],['show-fast-scroll','fastScroll'],
+  ['fast-scroll-left','fastScrollLeft']]) {
   $(id).addEventListener('change',()=>{
     state.gridDisplay={...state.gridDisplay,[key]:$(id).checked};
     savePreferences();
+    updateFastScrollRail();
     // Display-only: redraw the loaded cards without another request.
     if(state.items.length)renderCards(state.items);
   });

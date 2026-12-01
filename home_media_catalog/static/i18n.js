@@ -769,7 +769,12 @@ const EN = {
   "Italie": "Italy",
   "Japon": "Japan",
   "Corée du Sud": "South Korea",
-  "Australie": "Australia"
+  "Australie": "Australia",
+  "Afficher l’index alphabétique": "Show the alphabetical index",
+  "Tri par titre, sans regroupement": "Title sort, without grouping",
+  "Index à gauche": "Index on the left",
+  "Index alphabétique": "Alphabetical index",
+  "Début": "Top"
 };
 const KEY = 'media_catalog_language';
 const stored = (() => { try { return localStorage.getItem(KEY); } catch { return null; } })();

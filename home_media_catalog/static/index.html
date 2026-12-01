@@ -186,6 +186,8 @@
             <label class="deep-search-option"><input type="checkbox" id="show-public-rating"> Afficher la note IMDb / TMDB</label>
             <label class="deep-search-option"><input type="checkbox" id="show-user-rating"> Afficher ma note</label>
             <label class="deep-search-option"><input type="checkbox" id="show-popularity"> Afficher la popularité</label>
+            <label class="deep-search-option"><input type="checkbox" id="show-fast-scroll"> Afficher l’index alphabétique <small>Tri par titre, sans regroupement</small></label>
+            <label class="deep-search-option"><input type="checkbox" id="fast-scroll-left"> Index à gauche</label>
             <label class="deep-search-option"><input type="checkbox" id="show-streaming-personal"> Afficher les titres streaming vus ou notés <small>Titres conservés uniquement pour une note ou un état de visionnage</small></label>
           </fieldset>
                 </section>
@@ -194,6 +196,7 @@
       <div id="collection-backdrop" class="collection-backdrop" hidden aria-hidden="true"></div><div id="collection-navigation" class="collection-navigation" hidden><button id="collection-back" type="button" class="secondary">← Toutes les collections</button><strong id="collection-current"></strong><label id="collection-manual-sort" hidden><input type="checkbox" id="collection-position"> Ordre manuel</label><span class="manual-collection-actions" id="manual-collection-actions" hidden><button id="manual-edit-button" class="secondary" type="button">Modifier</button><button id="manual-add-items-button" class="secondary" type="button">＋ Ajouter</button><button id="manual-remove-selected-button" class="secondary" type="button" hidden>Retirer la sélection</button><button id="manual-rename-button" class="secondary" type="button">Renommer</button><button id="manual-delete-button" class="secondary" type="button">Supprimer la collection</button></span></div>
       <div id="error-banner" class="error-banner" role="alert" hidden></div>
       <section id="results" class="poster-grid" aria-label="Résultats du catalogue" aria-busy="false"></section>
+      <nav id="fast-scroll-rail" class="fast-scroll-rail" aria-label="Index alphabétique" hidden></nav>
       <div id="pagination" class="pagination catalogue-loading" hidden><span id="page-info" aria-live="polite"></span><p id="load-more-status" role="status"></p><button id="load-more" class="secondary" type="button" aria-controls="results">Charger la suite</button><div id="load-more-trigger" aria-hidden="true"></div></div>
       <footer class="catalogue-footer"><span>Home Media Catalog</span><span id="server-version"></span><span id="sync-status"></span></footer>
     </section>
