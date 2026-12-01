@@ -136,6 +136,7 @@ from .models import (
     WatchStatus,
     WritebackStatus,
 )
+from .news import build_news_router
 from .playback_browser import _credentials, browse_location, safe_path, stream_location
 from .playback_cloud import CloudOAuth, CloudOAuthError
 from .playback_discovery import discover_upnp
@@ -302,6 +303,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.store, app.state.auth, app.state.sync = store, auth, sync
     app.include_router(build_streaming_router(store, settings))
+    app.include_router(build_news_router(settings))
     app.state.playback_oauth = cloud_auth
     app.state.playback_nfs_mounts = settings.playback_nfs_mounts
     app.state.artwork = Artwork(settings)

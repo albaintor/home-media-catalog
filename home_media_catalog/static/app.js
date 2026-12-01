@@ -3,10 +3,12 @@ import { startI18n, displayLocale, tr, localizedPrompt, localizedConfirm } from 
 import { MediaPlayer } from './player.js';
 import { startMusic, replayRecentMusic } from './music.js';
 import { startStreaming, editionProviderLogos, ensureEditionProviderLogos } from './streaming.js';
+import { startNews } from './news.js';
 import { bindRatingRange } from './rating-range.js';
 startI18n();
 startMusic();
 startStreaming();
+startNews();
 window.addEventListener('streaming-open-media', event => {
   const id = event.detail?.mediaID;
   if (typeof id !== 'string' || !/^[a-z0-9_-]{1,128}$/i.test(id)) return;

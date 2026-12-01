@@ -59,9 +59,10 @@ async function open() {
 function syncLibraryRoute() {
   const music = window.location.hash === '#music';
   const streaming = window.location.hash === '#streaming';
-  $('video-page').hidden = music || streaming;
+  const news = window.location.hash === '#news';
+  $('video-page').hidden = music || streaming || news;
   $('music-page').hidden = !music;
-  $('video-link').setAttribute('aria-current', music || streaming ? 'false' : 'page');
+  $('video-link').setAttribute('aria-current', music || streaming || news ? 'false' : 'page');
   $('music-link').setAttribute('aria-current', music ? 'page' : 'false');
   if (music && !$('app').hidden) void open();
 }
