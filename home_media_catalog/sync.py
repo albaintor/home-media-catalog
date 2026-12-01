@@ -371,6 +371,13 @@ class SyncManager:
                 result.update(scan_info)
             if xml is None:
                 result["import_method"] = transport
+                result["movies"] = sum(record.kind == "movie" for record in records)
+                result["series"] = sum(record.kind == "tvshow" for record in records)
+                result["episodes"] = sum(record.kind == "episode" for record in records)
+                LOGGER.info(
+                    "Kodi catalogue refresh source=%s transport=%s movies=%d series=%d episodes=%d",
+                    source["id"], transport, result["movies"], result["series"], result["episodes"],
+                )
                 if protected_versions and prefer_sql:
                     result["edition_protection"] = "mariadb"
             if database:
