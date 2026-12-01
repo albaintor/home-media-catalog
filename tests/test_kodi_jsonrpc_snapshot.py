@@ -361,3 +361,28 @@ def test_mariadb_only_refresh_requires_sql_connection(store):
 
     with pytest.raises(ValueError, match="MariaDB host and username"):
         asyncio.run(refresh())
+
+
+def test_episode_addition_and_removal_touch_existing_series(store):
+    from home_media_catalog.connectors.base import Record
+
+    source_id = store.save_source({"name": "Kodi", "type": "kodi"})["id"]
+    show = Record("tvshow:10", "tvshow", "Series", identifiers={"tmdb": "10"})
+    episode = Record("episode:11", "episode", "Pilot", parent_key="tvshow:10",
+                     season=1, episode=1)
+    store.apply_snapshot(source_id, [show])
+    original = store.media(kind="tvshow")["items"][0]
+
+    with patch("home_media_catalog.store.modification_time", return_value="2090-01-01T00:00:00Z"):
+        store.apply_snapshot(source_id, [show, episode])
+    added = store.media(kind="tvshow")["items"][0]
+    assert added["id"] == original["id"]
+    assert added["episode_count"] == 1
+    assert added["date_modified"] == "2090-01-01T00:00:00Z"
+
+    with patch("home_media_catalog.store.modification_time", return_value="2090-01-02T00:00:00Z"):
+        store.apply_snapshot(source_id, [show])
+    removed = store.media(kind="tvshow")["items"][0]
+    assert removed["id"] == original["id"]
+    assert (removed.get("episode_count") or 0) == 0
+    assert removed["date_modified"] == "2090-01-02T00:00:00Z"
