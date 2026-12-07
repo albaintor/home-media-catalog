@@ -192,6 +192,10 @@ Home Media Catalog includes an **optional network/cloud media browser and video 
 [Support the project on Buy Me a Coffee](https://www.buymeacoffee.com/albaintor)
 
 
+## Network Manager (iOS / iPadOS)
+
+[Network Manager](docs/network-manager.md) is a separate native NAS, network and cloud file manager with Synology Download Station integration. It uses this public repository for [support](docs/network-manager.md#support), [privacy information](docs/network-manager.md#privacy-policy), [terms of use](docs/network-manager.md#terms-of-use) and [third-party notices](docs/network-manager.md#third-party-notices). No Home Media Catalog server is required.
+
 ## Support
 
 If you have any issues check first if it has not already been reported then [raise a ticket](https://github.com/albaintor/home-media-catalog/issues)
