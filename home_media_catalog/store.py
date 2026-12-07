@@ -1289,6 +1289,34 @@ class Store:
             self._touch(conn, [work_id])
         return {"id": work_id, "item_id": external_key}
 
+    @staticmethod
+    def streaming_episode_work_id(parent_id: str, tmdb_id: int, season: int, number: int) -> str:
+        """Stable reference identity shared by the NAS and local-first clients."""
+        external_key = f"streaming-tv-{tmdb_id}-s{season}-e{number}"
+        return str(uuid5(NAMESPACE_URL, f"hmc:{parent_id}:{external_key}"))
+
+    def resolve_legacy_streaming_episode_id(self, media_id: str) -> str | None:
+        """Accept queued personal edits created by older iOS catalogues.
+
+        Resolve only the old deterministic reference hash, never a title or a
+        guessed episode. A real catalogue episode at the same coordinate is
+        already canonical; ambiguous matches are deliberately rejected.
+        """
+        if not re.fullmatch(r"streaming-episode-[0-9a-f]{32}", media_id):
+            return None
+        with self.connect() as conn:
+            matches = []
+            for row in conn.execute(
+                "SELECT id,parent_id,season,episode FROM works "
+                "WHERE kind='episode' AND parent_id IS NOT NULL "
+                "AND season IS NOT NULL AND episode IS NOT NULL"
+            ):
+                identity = f"streaming-episode:{row['parent_id']}:{row['season']}:{row['episode']}"
+                legacy = "streaming-episode-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+                if legacy == media_id:
+                    matches.append(row["id"])
+            return matches[0] if len(matches) == 1 else None
+
     def import_streaming_episodes(
         self, parent_id: str, tmdb_id: int, episodes: list[dict[str, Any]],
     ) -> dict[str, int]:
@@ -1299,8 +1327,6 @@ class Store:
         """
         if not 0 < tmdb_id < 1_000_000_000 or len(episodes) > 1500:
             raise ValueError("Invalid TMDB series or episode count")
-        from uuid import NAMESPACE_URL, uuid5
-
         imported = 0
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -1343,7 +1369,7 @@ class Store:
                     (external_key,),
                 ).fetchone():
                     continue
-                work_id = str(uuid5(NAMESPACE_URL, f"hmc:{parent_id}:{external_key}"))
+                work_id = self.streaming_episode_work_id(parent_id, tmdb_id, season, number)
                 conn.execute("INSERT OR IGNORE INTO works(id,kind) VALUES(?, 'episode')", (work_id,))
                 released = str(entry.get("air_date") or "")
                 year = int(released[:4]) if re.fullmatch(r"[0-9]{4}", released[:4]) else None

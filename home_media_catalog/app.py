@@ -2482,6 +2482,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async with personal_edit_lock:
             detail = await asyncio.to_thread(store.detail, media_id)
             if detail is None:
+                # A pre-UUIDv5 iPhone may have queued an edit before its
+                # reference episode was materialized by the NAS.
+                canonical_id = await asyncio.to_thread(store.resolve_legacy_streaming_episode_id, media_id)
+                if canonical_id is not None:
+                    media_id = canonical_id
+                    detail = await asyncio.to_thread(store.detail, media_id)
+            if detail is None:
                 raise HTTPException(404, "Unknown media.")
             # PATCH is the sole outbound-write trigger. Unchanged values must
             # not retry a failed propagation or overwrite a third-party edit.

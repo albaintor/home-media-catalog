@@ -591,6 +591,23 @@ def test_streaming_reference_episodes_have_watch_tracking_without_files(tmp_path
     assert any(child["watch_status"] == "watched" for child in children)
     assert all(child["source_types"] == ["internal"] for child in children)
 
+    # The identifier is a cross-platform protocol, not an implementation detail.
+    from hashlib import sha256
+    from uuid import NAMESPACE_URL, uuid5
+    for child in children:
+        number = child["episode"]
+        expected = str(uuid5(NAMESPACE_URL, f"hmc:{series_id}:streaming-tv-88888-s1-e{number}"))
+        assert child["id"] == expected
+        legacy = "streaming-episode-" + sha256(
+            f"streaming-episode:{series_id}:1:{number}".encode()
+        ).hexdigest()[:32]
+        assert store.resolve_legacy_streaming_episode_id(legacy) == expected
+    assert store.resolve_legacy_streaming_episode_id("streaming-episode-" + "0" * 32) is None
+    assert store.resolve_legacy_streaming_episode_id(series_id) is None
+    # Retrying the import after a watched edit must keep IDs and progress.
+    assert store.import_streaming_episodes(series_id, 88888, episode_info)["added"] == 0
+    assert store.seasons(series_id)[0]["watched_count"] == 1
+
 
 def test_legacy_streaming_state_recovers_service_after_catalogue_merge(tmp_path):
     store = Store(tmp_path / "streaming-migration.sqlite")
