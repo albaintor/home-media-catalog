@@ -543,6 +543,15 @@ class FavoriteInput(StrictModel):
     favorite: bool = True
 
 
+class FavoriteReference(StrictModel):
+    kind: FavoriteKind
+    id: str = Field(min_length=1, max_length=200)
+
+
+class FavoriteOrderInput(StrictModel):
+    items: list[FavoriteReference] = Field(max_length=1000)
+
+
 class FavoriteView(BaseModel):
     kind: FavoriteKind
     id: str

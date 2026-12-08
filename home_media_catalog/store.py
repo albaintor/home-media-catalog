@@ -186,6 +186,7 @@ CREATE INDEX IF NOT EXISTS list_items_by_work ON list_items(work_id,list_id);
 CREATE TABLE IF NOT EXISTS favorites (
  kind TEXT NOT NULL CHECK(kind IN ('media','collection','list')),
  item_id TEXT NOT NULL, added_at TEXT NOT NULL,
+ position INTEGER NOT NULL DEFAULT 0,
  PRIMARY KEY(kind,item_id)
 );
 CREATE TABLE IF NOT EXISTS writeback_audit (
@@ -400,6 +401,18 @@ class Store:
                 row["name"] for row in conn.execute("PRAGMA table_info(personal)")
             }:
                 conn.execute("ALTER TABLE personal ADD COLUMN watched_at TEXT")
+            # Favorites gained a user-defined order: keep the previous
+            # display (most recently added first) for existing rows.
+            if "position" not in {
+                row["name"] for row in conn.execute("PRAGMA table_info(favorites)")
+            }:
+                conn.execute(
+                    "ALTER TABLE favorites ADD COLUMN position INTEGER NOT NULL DEFAULT 0"
+                )
+                conn.execute(
+                    "UPDATE favorites SET position=(SELECT COUNT(*) FROM favorites f "
+                    "WHERE f.added_at>favorites.added_at)"
+                )
             # Music tables are additive and independent from video works.
             from .music import MusicCatalogue
 
@@ -4570,7 +4583,8 @@ class Store:
             return [
                 {"kind": row["kind"], "id": row["item_id"], "added_at": row["added_at"]}
                 for row in conn.execute(
-                    "SELECT kind,item_id,added_at FROM favorites ORDER BY added_at,kind,item_id"
+                    "SELECT kind,item_id,added_at FROM favorites "
+                    "ORDER BY position,added_at DESC,kind,item_id"
                 )
             ]
 
@@ -4578,8 +4592,10 @@ class Store:
         """Idempotent: replaying a journaled device edit never fails or duplicates."""
         with self.connect() as conn:
             if favorite:
+                # A new favorite is shown first.
                 conn.execute(
-                    "INSERT OR IGNORE INTO favorites(kind,item_id,added_at) VALUES(?,?,?)",
+                    "INSERT OR IGNORE INTO favorites(kind,item_id,added_at,position) "
+                    "VALUES(?,?,?,(SELECT COALESCE(MIN(position),0)-1 FROM favorites))",
                     (kind, item_id, modification_time() if client_modified_at.get()
                      else datetime.now(UTC).isoformat(timespec="microseconds")),
                 )
@@ -4587,6 +4603,24 @@ class Store:
                 conn.execute(
                     "DELETE FROM favorites WHERE kind=? AND item_id=?", (kind, item_id)
                 )
+
+    def order_favorites(self, items: list[tuple[str, str]]) -> None:
+        """Apply a device order; favorites it omits keep their relative order after it."""
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            current = [
+                (row["kind"], row["item_id"])
+                for row in conn.execute(
+                    "SELECT kind,item_id FROM favorites ORDER BY position,added_at DESC,kind,item_id"
+                )
+            ]
+            known = set(current)
+            wanted = list(dict.fromkeys(item for item in items if item in known))
+            ordered = wanted + [item for item in current if item not in set(wanted)]
+            conn.executemany(
+                "UPDATE favorites SET position=? WHERE kind=? AND item_id=?",
+                ((index, kind, item_id) for index, (kind, item_id) in enumerate(ordered)),
+            )
 
     def change_list_item(self, list_id, work_id, *, remove=False):
         with self.connect() as conn:

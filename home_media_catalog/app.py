@@ -95,6 +95,7 @@ from .models import (
     ErrorResponse,
     Facets,
     FavoriteInput,
+    FavoriteOrderInput,
     FavoriteView,
     InternalEditionUpdate,
     InternalMediaInput,
@@ -3794,6 +3795,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     def change_favorite(data: FavoriteInput):
         store.set_favorite(data.kind, data.id, favorite=data.favorite)
+
+    @app.put(
+        API + "/favorites/order",
+        status_code=204,
+        tags=["Favorites"],
+        dependencies=[Depends(writable)],
+    )
+    def order_favorites(data: FavoriteOrderInput):
+        store.order_favorites([(item.kind, item.id) for item in data.items])
 
     @app.get(
         API + "/lists",
