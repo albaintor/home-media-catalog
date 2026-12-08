@@ -94,7 +94,7 @@ from .models import (
     EpisodeWatchResult,
     ErrorResponse,
     Facets,
-    FavoriteKind,
+    FavoriteInput,
     FavoriteView,
     InternalEditionUpdate,
     InternalMediaInput,
@@ -2945,11 +2945,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ArtworkError as exc:
             raise HTTPException(404, str(exc)) from exc
 
-    def favorite_id(item_id: str) -> str:
-        if not 0 < len(item_id) <= 200:
-            raise HTTPException(422, "Invalid favorite identifier.")
-        return item_id
-
     def list_error(operation):
         try:
             return operation()
@@ -3791,23 +3786,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def favorites():
         return store.favorites()
 
-    @app.put(
-        API + "/favorites/{kind}/{item_id}",
+    @app.post(
+        API + "/favorites",
         status_code=204,
         tags=["Favorites"],
         dependencies=[Depends(writable)],
     )
-    def add_favorite(kind: FavoriteKind, item_id: str):
-        store.set_favorite(kind, favorite_id(item_id))
-
-    @app.delete(
-        API + "/favorites/{kind}/{item_id}",
-        status_code=204,
-        tags=["Favorites"],
-        dependencies=[Depends(writable)],
-    )
-    def remove_favorite(kind: FavoriteKind, item_id: str):
-        store.set_favorite(kind, favorite_id(item_id), favorite=False)
+    def change_favorite(data: FavoriteInput):
+        store.set_favorite(data.kind, data.id, favorite=data.favorite)
 
     @app.get(
         API + "/lists",

@@ -535,6 +535,14 @@ class ListInput(StrictModel):
 FavoriteKind = Literal["media", "collection", "list"]
 
 
+class FavoriteInput(StrictModel):
+    """Idempotent favorite toggle; IDs may contain any character (collection names)."""
+
+    kind: FavoriteKind
+    id: str = Field(min_length=1, max_length=200)
+    favorite: bool = True
+
+
 class FavoriteView(BaseModel):
     kind: FavoriteKind
     id: str
