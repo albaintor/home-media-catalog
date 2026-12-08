@@ -532,6 +532,15 @@ class ListInput(StrictModel):
         return value.strip()
 
 
+FavoriteKind = Literal["media", "collection", "list"]
+
+
+class FavoriteView(BaseModel):
+    kind: FavoriteKind
+    id: str
+    added_at: str
+
+
 class ListView(BaseModel):
     id: str
     thumbnail: str | None = None

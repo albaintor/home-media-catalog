@@ -181,6 +181,13 @@ CREATE INDEX IF NOT EXISTS list_order ON list_items(list_id,position);
 -- Per-media detail queries use EXISTS (... WHERE work_id=?); without
 -- this index SQLite scans list memberships for every imported detail.
 CREATE INDEX IF NOT EXISTS list_items_by_work ON list_items(work_id,list_id);
+-- Home favorites: catalogue works, collections and lists pinned by the user.
+-- References are opaque IDs; clients hide entries that no longer resolve.
+CREATE TABLE IF NOT EXISTS favorites (
+ kind TEXT NOT NULL CHECK(kind IN ('media','collection','list')),
+ item_id TEXT NOT NULL, added_at TEXT NOT NULL,
+ PRIMARY KEY(kind,item_id)
+);
 CREATE TABLE IF NOT EXISTS writeback_audit (
  id TEXT PRIMARY KEY, work_id TEXT REFERENCES works(id) ON DELETE SET NULL,
  source_id TEXT REFERENCES sources(id) ON DELETE SET NULL,
@@ -4557,6 +4564,29 @@ class Store:
         with self.connect() as conn:
             if not conn.execute("DELETE FROM lists WHERE id=?", (list_id,)).rowcount:
                 raise KeyError("Unknown list.")
+
+    def favorites(self) -> list[dict[str, str]]:
+        with self.connect() as conn:
+            return [
+                {"kind": row["kind"], "id": row["item_id"], "added_at": row["added_at"]}
+                for row in conn.execute(
+                    "SELECT kind,item_id,added_at FROM favorites ORDER BY added_at,kind,item_id"
+                )
+            ]
+
+    def set_favorite(self, kind: str, item_id: str, *, favorite: bool = True) -> None:
+        """Idempotent: replaying a journaled device edit never fails or duplicates."""
+        with self.connect() as conn:
+            if favorite:
+                conn.execute(
+                    "INSERT OR IGNORE INTO favorites(kind,item_id,added_at) VALUES(?,?,?)",
+                    (kind, item_id, modification_time() if client_modified_at.get()
+                     else datetime.now(UTC).isoformat(timespec="microseconds")),
+                )
+            else:
+                conn.execute(
+                    "DELETE FROM favorites WHERE kind=? AND item_id=?", (kind, item_id)
+                )
 
     def change_list_item(self, list_id, work_id, *, remove=False):
         with self.connect() as conn:
