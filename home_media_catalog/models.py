@@ -448,6 +448,78 @@ class ReplayResponse(BaseModel):
     pending_count: int
 
 
+class PlaybackPathMappingInput(StrictModel):
+    """Public addressing only; credentials belong to the network location."""
+    id: str = Field(min_length=1, max_length=128)
+    kodi_prefix: str = Field(min_length=1, max_length=4096)
+    remote_path: str = Field(default="", max_length=4096)
+    automatic: bool | None = None
+
+    @field_validator("kodi_prefix")
+    @classmethod
+    def clean_prefix(cls, value: str) -> str:
+        from urllib.parse import unquote, urlsplit
+
+        value = value.strip()
+        try:
+            url = urlsplit(value)
+            port = url.port
+        except ValueError:
+            raise ValueError("Invalid source URL.") from None
+        path = unquote(url.path)
+        if (
+            not url.scheme or not url.hostname or url.username is not None
+            or url.password is not None or url.query or url.fragment
+            or (port is not None and not 1 <= port <= 65535)
+            or any(part in {".", ".."} for part in path.split("/"))
+            or any(char in path for char in "\\\x00\r\n")
+        ):
+            raise ValueError("Invalid source URL; use a path without credentials.")
+        return value
+
+    @field_validator("remote_path")
+    @classmethod
+    def clean_remote_path(cls, value: str) -> str:
+        if any(part in {".", ".."} for part in value.split("/")) or any(
+            char in value for char in "\\\x00\r\n"
+        ):
+            raise ValueError("Invalid destination path.")
+        return value
+
+
+class PlaybackSMBServerInput(StrictModel):
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=445, ge=1, le=65535)
+    address: str | None = Field(default=None, max_length=255)
+
+    @field_validator("host", "address")
+    @classmethod
+    def clean_host(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value or any(c.isspace() or c in "/\\@?#" for c in value):
+            raise ValueError("Invalid server alias.")
+        return value
+
+
+class PlaybackFallbackConfig(StrictModel):
+    """Protocol-independent mappings; an optional SMB identity helps discovery."""
+    mappings: list[PlaybackPathMappingInput] = Field(default_factory=list, max_length=512)
+    smb_server: PlaybackSMBServerInput | None = None
+    explicitly_unlinked: bool = False
+
+
+class PlaybackFallbackState(StrictModel):
+    revision: int = Field(ge=1)
+    config: PlaybackFallbackConfig
+
+
+class PlaybackFallbackUpdate(StrictModel):
+    expected_revision: int = Field(ge=0)
+    config: PlaybackFallbackConfig
+
+
 class PlaybackLocationInput(StrictModel):
     """Share/provider descriptor; never send SMB, FTP or OAuth credentials."""
 
@@ -464,6 +536,7 @@ class PlaybackLocationInput(StrictModel):
         "icloud",
         "upnp",
         "sftp",
+        "synology",
         "http",
         "local",
     ]
@@ -516,6 +589,7 @@ class PlaybackLocationView(StrictModel):
     username: str = ""
     workgroup: str = ""
     has_password: bool = False
+    fallback_state: PlaybackFallbackState | None = None
     created_at: str
     updated_at: str
 
