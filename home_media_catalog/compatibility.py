@@ -19,7 +19,8 @@ force the app to show an update-required screen before reading the catalogue.
 # Model 19: two-way, revisioned device secret sync (TMDB replace/remove,
 # Streaming Availability key, Kodi and MariaDB passwords pushed from iOS).
 # Model 20: revisioned protocol-independent playback fallback configuration.
-DATA_MODEL_VERSION = 20
+# Model 21: encrypted revisioned Synology trusted-device synchronization.
+DATA_MODEL_VERSION = 21
 
 # Contract 2 requires the bounded rich-detail batch endpoint used by iOS.
 # Keep contract 1 available for older installed app versions.

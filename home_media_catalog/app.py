@@ -516,6 +516,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "kodi_local_stream",
                 "playback_locations",
                 "playback_fallback_sync",
+                "playback_trusted_device_sync",
                 "playback_discovery",
                 "playback_cloud_oauth",
                 "kodi_clean",
@@ -3502,6 +3503,63 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         password = _credentials(store, cloud_auth, location_id)
         response.headers["Cache-Control"] = "no-store"
         return {"id": location_id, "password": password}
+
+    def require_secure_playback_trust(request: Request, principal: Principal) -> None:
+        relay = (os.getenv("HMC_TLS_RELAY_ACTIVE") == "1"
+                 and request.client is not None and request.client.host == "127.0.0.2")
+        if request.url.scheme != "https" and not relay:
+            raise HTTPException(403, "Trusted-device synchronization requires HTTPS.")
+        if principal.role != "admin" or principal.via != "bearer":
+            raise HTTPException(403, "Trusted-device credentials require an administrator bearer token.")
+
+    @app.get(API + "/playback/locations/{location_id}/trusted-device", include_in_schema=False)
+    def read_playback_trusted_device(
+        location_id: str, request: Request, response: Response,
+        principal: Principal = Depends(authenticated),
+    ):
+        require_secure_playback_trust(request, principal)
+        private_credential_response(response)
+        try:
+            state = store.playback_trusted_device(location_id)
+        except KeyError:
+            raise HTTPException(404, "Unknown Synology connection.") from None
+        try:
+            token = cloud_auth.decrypt_secret(state["token_cipher"]) if state["token_cipher"] else None
+        except Exception:
+            raise HTTPException(503, "Trusted-device credential unavailable.") from None
+        return {"token": token, "revision": state["revision"],
+                "location_updated_at": state["updated_at"]}
+
+    @app.put(API + "/playback/locations/{location_id}/trusted-device", include_in_schema=False)
+    async def write_playback_trusted_device(
+        location_id: str, request: Request, response: Response,
+        principal: Principal = Depends(authenticated),
+    ):
+        require_secure_playback_trust(request, principal)
+        private_credential_response(response)
+        try:
+            raw = await request.json()
+        except (ValueError, UnicodeError):
+            raise HTTPException(422, "Invalid trusted-device request.") from None
+        if not isinstance(raw, dict):
+            raise HTTPException(422, "Invalid trusted-device request.")
+        token = raw.get("token")
+        revision = raw.get("expected_revision")
+        updated_at = raw.get("expected_updated_at")
+        if (not isinstance(token, str) or not token or len(token) > 4096
+                or ("expected_revision" not in raw)
+                or (revision is not None and (not isinstance(revision, str) or len(revision) > 128))
+                or not isinstance(updated_at, str) or len(updated_at) > 128):
+            raise HTTPException(422, "Invalid trusted-device request.")
+        try:
+            result = store.replace_playback_trusted_device(
+                location_id, revision, updated_at, cloud_auth.encrypt_password(token)
+            )
+        except KeyError:
+            raise HTTPException(404, "Unknown Synology connection.") from None
+        except RuntimeError:
+            raise HTTPException(409, "Trusted-device credential changed.") from None
+        return {"revision": result}
 
     @app.get(
         API + "/playback/discovery",

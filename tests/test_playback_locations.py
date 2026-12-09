@@ -214,3 +214,43 @@ def test_fallback_rejects_embedded_secrets_and_traversal(client, admin):
                               json={"expected_revision": 0, "config": {"mappings": [
                                   {"id": "m", "kodi_prefix": "smb://nas/Videos", "remote_path": "Videos"}]}})
         assert response.status_code == 200, response.text
+
+
+def test_synology_trusted_device_sync(client, admin):
+    from conftest import READ
+
+    endpoint = "/api/v1/playback/locations"
+    payload = {"name": "DSM", "kind": "synology", "target": "https://nas.example/",
+               "host": "nas.example", "username": "media"}
+    location = client.post(endpoint, headers=admin, json=payload).json()
+    path = f"{endpoint}/{location['id']}/trusted-device"
+    secure = "https://testserver" + path
+    assert client.get(path, headers=admin).status_code == 403
+    assert client.get(secure).status_code == 401
+    assert client.get(secure, headers={"Authorization": f"Bearer {READ}"}).status_code == 403
+    initial = client.get(secure, headers=admin)
+    assert initial.status_code == 200, initial.text
+    assert initial.json()["token"] is None
+    token = "test-dsm-trusted-device"
+    write = {"token": token, "expected_revision": None,
+             "expected_updated_at": initial.json()["location_updated_at"]}
+    assert client.put(path, headers=admin, json=write).status_code == 403
+    assert client.put(secure, headers={"Authorization": f"Bearer {READ}"}, json=write).status_code == 403
+    saved = client.put(secure, headers=admin, json=write)
+    assert saved.status_code == 200, saved.text
+    assert client.put(secure, headers=admin, json=write).status_code == 409
+    received = client.get(secure, headers=admin)
+    assert received.json()["token"] == token
+    assert received.json()["revision"] == saved.json()["revision"]
+    assert "no-store" in received.headers["cache-control"]
+    assert token not in client.get(endpoint, headers=admin).text
+    stored = client.app.state.store.playback_trusted_device(location["id"])
+    assert token not in stored["token_cipher"]
+    # A name-only edit preserves trust, an account change invalidates it.
+    route = f"{endpoint}/{location['id']}"
+    assert client.put(route, headers=admin, json={**payload, "name": "Renamed"}).status_code == 200
+    assert client.get(secure, headers=admin).json()["token"] == token
+    assert client.put(route, headers=admin, json={**payload, "username": "other"}).status_code == 200
+    assert client.get(secure, headers=admin).json()["token"] is None
+    assert client.delete(route, headers=admin).status_code == 204
+    assert client.get(secure, headers=admin).status_code == 404
