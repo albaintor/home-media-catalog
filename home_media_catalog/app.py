@@ -2814,6 +2814,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 not refresh
                 and updated
                 and datetime.fromisoformat(updated) > datetime.now(UTC) - timedelta(days=30)
+                # Enrichments made before countries of origin were stored.
+                and (detail.get("country") or detail.get("origin_countries") is not None)
                 and (detail["kind"] != "tvshow" or detail.get("season_posters_cached"))
             ):
                 return {**detail, "tmdb_available": bool(settings.tmdb_api_token.strip())}
