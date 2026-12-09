@@ -2,6 +2,8 @@
 
 from conftest import ADMIN, READ
 
+from home_media_catalog.device_secrets import secret_revision
+
 
 def test_kodi_credentials_are_admin_only_uncached_and_not_in_player_list(client):
     admin = {"Authorization": f"Bearer {ADMIN}"}
@@ -54,7 +56,22 @@ def test_kodi_credentials_are_admin_only_uncached_and_not_in_player_list(client)
         "player_id": player_id,
         "username": "kodi",
         "password": "local-kodi-secret",
+        "revision": secret_revision("local-kodi-secret"),
     }
+
+    # A password edited on the iPhone is pushed back with compare-and-swap.
+    assert client.put(path, headers=readonly, json={
+        "password": "new", "expected_revision": secret_revision("local-kodi-secret"),
+    }).status_code == 403
+    assert client.put(path, headers=admin, json={
+        "password": "new", "expected_revision": secret_revision("stale"),
+    }).status_code == 409
+    pushed = client.put(path, headers=admin, json={
+        "password": "new", "expected_revision": secret_revision("local-kodi-secret"),
+    })
+    assert pushed.json() == {"revision": secret_revision("new")}
+    assert client.get(path, headers=admin).json()["password"] == "new"
+    assert client.get("/api/v1/players", headers=admin).json()[0]["username"] == "kodi"
     schema = client.get("/api/v1/openapi.json", headers=admin).json()
     assert "/api/v1/players/{player_id}/device-credentials" not in schema["paths"]
 

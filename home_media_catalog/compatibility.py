@@ -16,7 +16,9 @@ force the app to show an update-required screen before reading the catalogue.
 # newer Kodi playback, Kodi resume points taking precedence over play counts,
 # and admin-only MariaDB device credentials for paired clients.
 # Model 18: persisted manual collection member positions and revisioned ordering.
-DATA_MODEL_VERSION = 18
+# Model 19: two-way, revisioned device secret sync (TMDB replace/remove,
+# Streaming Availability key, Kodi and MariaDB passwords pushed from iOS).
+DATA_MODEL_VERSION = 19
 
 # Contract 2 requires the bounded rich-detail batch endpoint used by iOS.
 # Keep contract 1 available for older installed app versions.

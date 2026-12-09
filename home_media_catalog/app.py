@@ -8,7 +8,6 @@ import json
 import logging
 import math
 import os
-import tempfile
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
@@ -63,6 +62,12 @@ from .backup import MAX_BACKUP_BYTES, export_backup, import_backup
 from .compatibility import mobile_compatibility
 from .connectors.base import ConnectorError, Record
 from .connectors.kodi import KodiConnector
+from .device_secrets import (
+    expected_revision,
+    read_private_secret,
+    secret_revision,
+    write_private_secret,
+)
 from .enrichment import (
     TmdbRateLimited,
     enrich_tmdb,
@@ -193,12 +198,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # An explicitly configured environment credential always wins. The
     # provisioned secret lives outside catalogue DB, exports and static files.
     tmdb_secret_path = settings.data_dir / "tmdb-device-token"
+    # An environment key cannot be replaced or removed from a device.
+    tmdb_environment_managed = bool(settings.tmdb_api_token.strip())
     if not settings.tmdb_api_token.strip():
         try:
             settings.tmdb_api_token = tmdb_secret_path.read_text(encoding="utf-8").strip()
         except FileNotFoundError:
             pass
     tmdb_credential_lock = asyncio.Lock()
+    streaming_availability_secret_path = settings.data_dir / "streaming-availability-key"
+    streaming_availability_lock = asyncio.Lock()
     store = Store(settings.data_dir / "catalogue.db")
     sync = SyncManager(store, settings)
     auth = Auth(settings, store)
@@ -1023,14 +1032,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers["Cache-Control"] = "no-store, private"
         response.headers["Pragma"] = "no-cache"
 
+    def current_tmdb_device_token() -> str:
+        return settings.tmdb_api_token.strip().removeprefix("Bearer ").strip()
+
+    def tmdb_device_state() -> dict:
+        token = current_tmdb_device_token()
+        return {"token": token or None, "revision": secret_revision(token),
+                "managed": tmdb_environment_managed}
+
     @app.get(API + "/catalogue/tmdb/device-credentials", include_in_schema=False)
     def read_tmdb_device_credential(
         request: Request, response: Response, principal: Principal = Depends(authenticated)
     ):
         require_secure_tmdb_device(request, principal)
         private_credential_response(response)
-        token = settings.tmdb_api_token.strip().removeprefix("Bearer ").strip()
-        return {"token": token or None}
+        return tmdb_device_state()
 
     @app.put(API + "/catalogue/tmdb/device-credentials", include_in_schema=False)
     async def provision_tmdb_device_credential(
@@ -1038,41 +1054,87 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         require_secure_tmdb_device(request, principal)
         private_credential_response(response)
-        # An upload only fills a missing credential. Never overwrite an
-        # independently configured server key, including concurrent uploads.
+        try:
+            raw = await request.json()
+            expected = expected_revision(raw)
+        except (ValueError, UnicodeError):
+            raise HTTPException(422, "Invalid TMDB credential request.") from None
+        token = raw.get("token") if isinstance(raw, dict) else None
+        if not isinstance(token, str):
+            raise HTTPException(422, "Invalid TMDB credential.")
+        token = token.strip().removeprefix("Bearer ").strip()
+        # Without a revision (older clients), an upload only fills a missing
+        # credential. With one, the device replaces or removes the server key
+        # unless another device changed it since (compare-and-swap).
+        if expected is not None and tmdb_environment_managed:
+            raise HTTPException(409, "The TMDB key is managed by the server environment.")
+        if expected is None and not token:
+            raise HTTPException(422, "Invalid TMDB credential.")
+        if token and (len(token) > 4096 or any(not 33 <= ord(ch) <= 126 for ch in token)):
+            raise HTTPException(422, "Invalid TMDB credential.")
         async with tmdb_credential_lock:
-            if settings.tmdb_api_token.strip():
-                return {"configured": True, "imported": False}
-            try:
-                raw = await request.json()
-            except (ValueError, UnicodeError):
-                raise HTTPException(422, "Invalid TMDB credential request.") from None
-            token = raw.get("token") if isinstance(raw, dict) else None
-            if not isinstance(token, str):
-                raise HTTPException(422, "Invalid TMDB credential.")
-            token = token.strip().removeprefix("Bearer ").strip()
-            if not (1 <= len(token) <= 4096) or any(not 33 <= ord(ch) <= 126 for ch in token):
-                raise HTTPException(422, "Invalid TMDB credential.")
-            try:
-                await probe_tmdb(token)
-            except (ConnectorError, ValueError, httpx.HTTPError):
-                raise HTTPException(422, "Unable to validate the TMDB credential.") from None
-            # Atomic private file, separate from .env and all catalogue data.
-            settings.data_dir.mkdir(parents=True, exist_ok=True)
-            fd, temp_name = tempfile.mkstemp(prefix=".tmdb-token-", dir=settings.data_dir)
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                    handle.write(token)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                os.replace(temp_name, tmdb_secret_path)
-            finally:
-                if os.path.exists(temp_name):
-                    os.unlink(temp_name)
+            current = current_tmdb_device_token()
+            if expected is None and current:
+                return {"configured": True, "imported": False,
+                        "revision": secret_revision(current)}
+            if expected is not None and expected != secret_revision(current):
+                raise HTTPException(409, "The TMDB key changed on the server; synchronize again.")
+            if token == current:
+                return {"configured": bool(token), "imported": False,
+                        "revision": secret_revision(token)}
+            if token:
+                try:
+                    await probe_tmdb(token)
+                except (ConnectorError, ValueError, httpx.HTTPError):
+                    raise HTTPException(422, "Unable to validate the TMDB credential.") from None
+            write_private_secret(tmdb_secret_path, token)
             settings.tmdb_api_token = token
-            start_artwork_repair()
-            tmdb_wakeup.set()
-            return {"configured": True, "imported": True}
+            if token:
+                start_artwork_repair()
+                tmdb_wakeup.set()
+            return {"configured": bool(token), "imported": True,
+                    "revision": secret_revision(token)}
+
+    @app.get(API + "/streaming/availability/device-credentials", include_in_schema=False)
+    def read_streaming_availability_device_credential(
+        request: Request, response: Response, principal: Principal = Depends(authenticated)
+    ):
+        # Same TLS + administrator bearer policy as the TMDB device key.
+        require_secure_tmdb_device(request, principal)
+        private_credential_response(response)
+        key = read_private_secret(streaming_availability_secret_path)
+        return {"api_key": key or None, "revision": secret_revision(key)}
+
+    @app.put(API + "/streaming/availability/device-credentials", include_in_schema=False)
+    async def replace_streaming_availability_device_credential(
+        request: Request, response: Response, principal: Principal = Depends(authenticated)
+    ):
+        """Store the Streaming Availability key used by iOS News > Streaming.
+
+        The server never calls the provider itself: the device validates the
+        key before saving it, and the server only shares it between devices.
+        """
+        require_secure_tmdb_device(request, principal)
+        private_credential_response(response)
+        try:
+            raw = await request.json()
+            expected = expected_revision(raw)
+        except (ValueError, UnicodeError):
+            raise HTTPException(422, "Invalid Streaming API key request.") from None
+        key = raw.get("api_key") if isinstance(raw, dict) else None
+        if expected is None or not isinstance(key, str):
+            raise HTTPException(422, "Invalid Streaming API key request.")
+        key = key.strip()
+        if len(key) > 512 or any(not 33 <= ord(ch) <= 126 for ch in key):
+            raise HTTPException(422, "Invalid Streaming API key.")
+        async with streaming_availability_lock:
+            current = read_private_secret(streaming_availability_secret_path)
+            if expected != secret_revision(current):
+                raise HTTPException(
+                    409, "The Streaming API key changed on the server; synchronize again.")
+            if key != current:
+                write_private_secret(streaming_availability_secret_path, key)
+            return {"api_key": key or None, "revision": secret_revision(key)}
 
     @app.get(
         API + "/catalogue/enrichment/coordination",
@@ -4487,11 +4549,53 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not player:
             raise HTTPException(404, "Unknown Kodi player.")
         configuration = player["config"]
+        password = str(configuration.get("password") or "")
         return {
             "player_id": player_id,
             "username": str(configuration.get("username") or ""),
-            "password": str(configuration.get("password") or ""),
+            "password": password,
+            "revision": secret_revision(password),
         }
+
+    async def replace_device_password(
+        table: Literal["players", "sources"], row_id: str, request: Request,
+        response: Response, principal: Principal,
+    ) -> dict:
+        """Push a password edited on a paired device (local-first sync)."""
+        response.headers["Cache-Control"] = "no-store, private"
+        response.headers["Pragma"] = "no-cache"
+        if principal.role != "admin":
+            raise HTTPException(403, "Device credentials require administrator access.")
+        try:
+            raw = await request.json()
+            expected = expected_revision(raw)
+        except (ValueError, UnicodeError):
+            raise HTTPException(422, "Invalid credential request.") from None
+        password = raw.get("password") if isinstance(raw, dict) else None
+        if expected is None or not isinstance(password, str) or len(password) > 1024:
+            raise HTTPException(422, "Invalid credential request.")
+        if table == "sources":
+            source = store.source(row_id)
+            if not source or source["type"] != "kodi":
+                raise HTTPException(404, "Unknown Kodi MariaDB source.")
+        try:
+            revision = store.replace_config_secret(table, row_id, expected, password)
+        except KeyError:
+            raise HTTPException(404, "Unknown Kodi player.") from None
+        except RuntimeError:
+            raise HTTPException(409, "The password changed on the server; synchronize again.") from None
+        return {"revision": revision}
+
+    @app.put(
+        API + "/players/{player_id}/device-credentials",
+        tags=["Players"],
+        include_in_schema=False,
+    )
+    async def replace_kodi_device_credentials(
+        player_id: str, request: Request, response: Response,
+        principal: Principal = Depends(authenticated),
+    ):
+        return await replace_device_password("players", player_id, request, response, principal)
 
     @app.get(
         API + "/sources/{source_id}/device-credentials",
@@ -4515,11 +4619,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not source or source["type"] != "kodi":
             raise HTTPException(404, "Unknown Kodi MariaDB source.")
         configuration = source["config"]
+        password = str(configuration.get("password") or "")
         return {
             "source_id": source_id,
             "username": str(configuration.get("username") or ""),
-            "password": str(configuration.get("password") or ""),
+            "password": password,
+            "revision": secret_revision(password),
         }
+
+    @app.put(
+        API + "/sources/{source_id}/device-credentials",
+        tags=["Sources"],
+        include_in_schema=False,
+    )
+    async def replace_kodi_mariadb_device_credentials(
+        source_id: str, request: Request, response: Response,
+        principal: Principal = Depends(authenticated),
+    ):
+        return await replace_device_password("sources", source_id, request, response, principal)
 
     @app.post(
         API + "/players",

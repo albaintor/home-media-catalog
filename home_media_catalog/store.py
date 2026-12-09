@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from .connectors.base import Record
@@ -5644,6 +5644,35 @@ class Store:
                 (player_id, data["name"], data["source_id"], encode(config)),
             )
         return next(p for p in self.players() if p["id"] == player_id)
+
+    def replace_config_secret(
+        self, table: Literal["players", "sources"], row_id: str,
+        expected_revision: str, value: str,
+    ) -> str:
+        """Compare-and-swap a device-synchronized password in a config JSON.
+
+        Raises KeyError for an unknown row, RuntimeError when the current
+        password no longer matches the revision the device last read.
+        """
+        from .device_secrets import secret_revision
+
+        if table not in ("players", "sources"):
+            raise ValueError("Unsupported secret table.")
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                f"SELECT config FROM {table} WHERE id=?", (row_id,)
+            ).fetchone()
+            if row is None:
+                raise KeyError(row_id)
+            config = json.loads(row["config"])
+            if secret_revision(str(config.get("password") or "")) != expected_revision:
+                raise RuntimeError("secret changed")
+            config["password"] = value
+            conn.execute(
+                f"UPDATE {table} SET config=? WHERE id=?", (encode(config), row_id)
+            )
+        return secret_revision(value)
 
     def delete_player(self, player_id: str) -> None:
         with self.connect() as conn:
