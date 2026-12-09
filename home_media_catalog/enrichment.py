@@ -165,6 +165,20 @@ async def tmdb_poster_gallery(detail: dict, token: str) -> dict:
     return {"tmdb_id": identifier, "kind": kind, "posters": tmdb_gallery_posters(data)}
 
 
+def tmdb_origin_countries(data: dict) -> list[str]:
+    """ISO 3166-1 countries of origin; older movie records only list production countries."""
+    def codes(values) -> list[str]:
+        return list(dict.fromkeys(
+            value for value in values or []
+            if isinstance(value, str) and re.fullmatch(r"[A-Z]{2}", value)
+        ))[:20]
+    return codes(data.get("origin_country")) or codes(
+        country.get("iso_3166_1")
+        for country in data.get("production_countries") or []
+        if isinstance(country, dict)
+    )
+
+
 def tmdb_rating(value) -> float | None:
     """TMDB public vote average on a 0-10 scale; zero means no votes yet."""
     if isinstance(value, bool) or not isinstance(value, int | float):
@@ -254,6 +268,7 @@ async def enrich_tmdb(detail: dict, token: str) -> dict:
                 "people": people,
                 "trailers": list(dict.fromkeys(trailers)),
                 "tmdb_id": tmdb_id,
+                "origin_countries": tmdb_origin_countries(data),
                 **({"tmdb_popularity": popularity} if isinstance((popularity := data.get("popularity")), (int, float)) and not isinstance(popularity, bool) and math.isfinite(popularity) and popularity >= 0 else {}),
                 **({"tmdb_rating": rating} if (rating := tmdb_rating(data.get("vote_average"))) is not None else {}),
                 **({"poster": poster} if (poster := tmdb_poster_reference(data.get("poster_path"))) else {}),

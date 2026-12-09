@@ -599,6 +599,8 @@ class ListOrderInput(StrictModel):
 class MediaDetail(MediaSummary):
     has_custom_poster: bool = False
     country: str | None = None
+    # ISO 3166-1 codes from TMDB; clients localize them when no country is recorded.
+    origin_countries: list[str] | None = None
     studios: list[str] = Field(default_factory=list)
     notes: str | None = None
     identifiers: dict[str, list[str]]

@@ -4333,6 +4333,7 @@ class Store:
             "country": (editor.get("metadata_overrides") or {}).get("country",
                 next((e["metadata"].get("country") for e in editions
                       if isinstance(e["metadata"].get("country"), str) and e["metadata"]["country"]), None)),
+            "origin_countries": enriched.get("origin_countries"),
             "studios": (editor.get("metadata_overrides") or {}).get("studios",
                 list(dict.fromkeys(s for e in editions for s in
                      (e["metadata"].get("studios") or []) if isinstance(s, str)))) or [],
@@ -5234,6 +5235,11 @@ class Store:
                     payload["tmdb_id"] = tmdb_id
                 if poster and not payload.get("poster"):
                     payload["poster"] = poster
+                countries = item.get("origin_countries")
+                if (isinstance(countries, list) and len(countries) <= 20
+                        and all(isinstance(c, str) and re.fullmatch(r"[A-Z]{2}", c) for c in countries)
+                        and "origin_countries" not in payload):
+                    payload["origin_countries"] = list(dict.fromkeys(countries))
                 incoming_popularity = self._tmdb_popularity(item.get("tmdb_popularity"))
                 if incoming_popularity is not None:
                     payload["tmdb_popularity"] = incoming_popularity

@@ -149,3 +149,39 @@ def test_device_upload_accepts_large_movie_credits(store):
     result = store.merge_device_tmdb_enrichment([_device_item(movie_id, people=people)])
     assert result["accepted"] == [movie_id]
     assert len(store.detail(movie_id)["people"]) == 350
+
+
+def test_device_upload_backfills_origin_countries_once(store):
+    source = store.save_source({"name": "CLZ", "type": "clz"})["id"]
+    store.apply_snapshot(source, [Record(
+        "disc", "movie", "Replicated film",
+        identifiers={"imdb": "tt1234567"}
+    )])
+    movie_id = store.media(source_type="clz")["items"][0]["id"]
+    store.merge_device_tmdb_enrichment([_device_item(movie_id)])
+    assert store.detail(movie_id)["origin_countries"] is None
+    # A work enriched before countries were published still accepts them.
+    result = store.merge_device_tmdb_enrichment([
+        _device_item(movie_id, origin_countries=["FR", "BE"])
+    ])
+    assert result["accepted"] == [movie_id]
+    assert store.detail(movie_id)["origin_countries"] == ["FR", "BE"]
+    # Another device's answer does not replace the recorded countries.
+    assert store.merge_device_tmdb_enrichment([
+        _device_item(movie_id, origin_countries=["US"])
+    ])["unchanged"] == [movie_id]
+    assert store.merge_device_tmdb_enrichment([
+        _device_item(movie_id, origin_countries=["france"])
+    ])["unchanged"] == [movie_id]
+    assert store.detail(movie_id)["origin_countries"] == ["FR", "BE"]
+
+
+def test_tmdb_origin_countries_prefer_origin_then_production():
+    from home_media_catalog.enrichment import tmdb_origin_countries
+
+    assert tmdb_origin_countries({"origin_country": ["KR"],
+                                  "production_countries": [{"iso_3166_1": "US"}]}) == ["KR"]
+    assert tmdb_origin_countries({"production_countries": [
+        {"iso_3166_1": "FR"}, {"iso_3166_1": "FR"}, {"iso_3166_1": "bad"}
+    ]}) == ["FR"]
+    assert tmdb_origin_countries({}) == []
