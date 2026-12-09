@@ -18,7 +18,8 @@ force the app to show an update-required screen before reading the catalogue.
 # Model 18: persisted manual collection member positions and revisioned ordering.
 # Model 19: two-way, revisioned device secret sync (TMDB replace/remove,
 # Streaming Availability key, Kodi and MariaDB passwords pushed from iOS).
-DATA_MODEL_VERSION = 19
+# Model 20: revisioned protocol-independent playback fallback configuration.
+DATA_MODEL_VERSION = 20
 
 # Contract 2 requires the bounded rich-detail batch endpoint used by iOS.
 # Keep contract 1 available for older installed app versions.

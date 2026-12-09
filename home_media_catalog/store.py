@@ -883,6 +883,7 @@ class Store:
         public = {k: data.get(k) for k in ("host", "hostname", "port", "share", "username", "workgroup")}
         timestamp = now()
         with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             if location_id is None:
                 location_id = str(uuid4())
                 conn.execute(
@@ -900,6 +901,16 @@ class Store:
                     "UPDATE playback_locations SET name=?,kind=?,target=?,updated_at=? WHERE id=?",
                     (data["name"], data["kind"], data["target"], timestamp, location_id),
                 )
+                # Descriptor-only updates from older clients must not erase mappings.
+                if current["kind"] == data["kind"]:
+                    previous = conn.execute(
+                        "SELECT public_config FROM playback_location_options WHERE location_id=?",
+                        (location_id,),
+                    ).fetchone()
+                    if previous:
+                        fallback = json.loads(previous["public_config"]).get("fallback_state")
+                        if fallback is not None:
+                            public["fallback_state"] = fallback
                 if current["kind"] != data["kind"]:
                     conn.execute(
                         "DELETE FROM playback_cloud_credentials WHERE location_id=?",
@@ -917,6 +928,30 @@ class Store:
                 "SELECT * FROM playback_locations WHERE id=?", (location_id,)
             ).fetchone()
             return self._playback_location_view(conn, row)
+
+    def update_playback_fallback(self, location_id: str, expected_revision: int,
+                                 config: dict[str, Any]) -> dict[str, Any]:
+        """CAS for mapping configuration, independent of descriptor/credential edits."""
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT public_config FROM playback_location_options WHERE location_id=?",
+                (location_id,),
+            ).fetchone()
+            if row is None:
+                raise KeyError(location_id)
+            public = json.loads(row["public_config"])
+            previous = public.get("fallback_state")
+            revision = previous["revision"] if previous else 0
+            if revision != expected_revision:
+                raise RuntimeError("Playback fallback configuration changed.")
+            state = {"revision": revision + 1, "config": config}
+            public["fallback_state"] = state
+            conn.execute(
+                "UPDATE playback_location_options SET public_config=? WHERE location_id=?",
+                (encode(public), location_id),
+            )
+            return state
 
     def delete_playback_location(self, location_id: str) -> None:
         with self.connect() as conn:

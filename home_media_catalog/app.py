@@ -126,6 +126,8 @@ from .models import (
     PersonalInput,
     PlaybackLocationInput,
     PlaybackLocationView,
+    PlaybackFallbackState,
+    PlaybackFallbackUpdate,
     PlaybackResumeInput,
     PlayerInput,
     PlayerView,
@@ -513,6 +515,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "ai_refine_results",
                 "kodi_local_stream",
                 "playback_locations",
+                "playback_fallback_sync",
                 "playback_discovery",
                 "playback_cloud_oauth",
                 "kodi_clean",
@@ -3456,6 +3459,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except KeyError:
             raise HTTPException(404, "Unknown playback location.") from None
 
+    @app.put(
+        API + "/playback/locations/{location_id}/fallback",
+        response_model=PlaybackFallbackState,
+        dependencies=[Depends(writable)],
+        tags=["Playback"],
+    )
+    def update_playback_fallback(location_id: str, data: PlaybackFallbackUpdate):
+        try:
+            return store.update_playback_fallback(
+                location_id, data.expected_revision, data.config.model_dump()
+            )
+        except KeyError:
+            raise HTTPException(404, "Unknown playback location.") from None
+        except RuntimeError:
+            raise HTTPException(409, "Playback fallback configuration changed.") from None
+
     @app.delete(
         API + "/playback/locations/{location_id}",
         status_code=204,
@@ -3478,7 +3497,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         location = store.playback_location(location_id)
         if not location:
             raise HTTPException(404, "Unknown playback location.")
-        if location["kind"] not in {"smb", "ftp", "sftp"}:
+        if location["kind"] not in {"smb", "ftp", "sftp", "synology"}:
             raise HTTPException(422, "This protocol has no network password.")
         password = _credentials(store, cloud_auth, location_id)
         response.headers["Cache-Control"] = "no-store"

@@ -163,3 +163,54 @@ def test_mobile_network_credentials_provisioning(client, admin):
     assert answer.status_code == 200, answer.text
     assert answer.json() == {"id": location_id, "password": password}
     assert "no-store" in answer.headers["cache-control"]
+
+ 
+def test_fallback_sync_roundtrip_and_legacy_updates(client, admin):
+    endpoint = "/api/v1/playback/locations"
+    payload = {"name": "DSM", "kind": "synology", "target": "https://example.test/",
+               "host": "example.test", "username": "media", "password": "dsm-secret"}
+    created = client.post(endpoint, headers=admin, json=payload)
+    assert created.status_code == 201, created.text
+    location = created.json()
+    assert location["fallback_state"] is None
+    route = f"{endpoint}/{location['id']}"
+    config = {"mappings": [{"id": "m1", "kodi_prefix": "smb://jedi/videos",
+                            "remote_path": "/Videos", "automatic": True}],
+              "smb_server": {"host": "jedi", "port": 445, "address": "192.168.1.12"},
+              "explicitly_unlinked": False}
+    write = {"expected_revision": 0, "config": config}
+    viewer = {"Authorization": f"Bearer {READ}"}
+    assert client.put(route + "/fallback", headers=viewer, json=write).status_code == 403
+    result = client.put(route + "/fallback", headers=admin, json=write)
+    assert result.status_code == 200, result.text
+    assert result.json() == {"revision": 1, "config": config}
+    assert client.put(route + "/fallback", headers=admin, json=write).status_code == 409
+    updated = client.put(route, headers=admin, json={k: v for k, v in payload.items() if k != "password"})
+    assert updated.json()["fallback_state"] == result.json()
+    assert client.get(endpoint, headers=viewer).json()[0]["fallback_state"] == result.json()
+    assert "dsm-secret" not in client.get(endpoint, headers=admin).text
+    assert client.get(route + "/device-credentials", headers=admin).json()["password"] == "dsm-secret"
+    cleared = client.put(route + "/fallback", headers=admin,
+                         json={"expected_revision": 1, "config": {"explicitly_unlinked": True}})
+    assert cleared.status_code == 200
+    assert cleared.json()["config"]["mappings"] == []
+    assert cleared.json()["revision"] == 2
+
+
+def test_fallback_rejects_embedded_secrets_and_traversal(client, admin):
+    endpoint = "/api/v1/playback/locations"
+    for kind in ("ftp", "sftp"):
+        location = client.post(endpoint, headers=admin,
+                               json={"name": kind, "kind": kind}).json()
+        route = f"{endpoint}/{location['id']}/fallback"
+        for prefix, destination in (("smb://user:secret@nas/Videos", "/Videos"),
+                                    ("smb://nas/%2e%2e/Videos", "/Videos"),
+                                    ("smb://nas/Videos", "../Videos")):
+            response = client.put(route, headers=admin,
+                                  json={"expected_revision": 0, "config": {"mappings": [
+                                      {"id": "m", "kodi_prefix": prefix, "remote_path": destination}]}})
+            assert response.status_code == 422
+        response = client.put(route, headers=admin,
+                              json={"expected_revision": 0, "config": {"mappings": [
+                                  {"id": "m", "kodi_prefix": "smb://nas/Videos", "remote_path": "Videos"}]}})
+        assert response.status_code == 200, response.text
