@@ -14,15 +14,17 @@ def seed(store):
     return source["id"], records, ids
 
 
-def test_import_is_not_a_modification(store):
+def test_creation_sets_modification_date(store):
     seed(store)
-    assert all(item["date_modified"] is None for item in store.media()["items"])
+    assert all(item["date_modified"] is not None for item in store.media()["items"])
 
 
 def test_personal_edit_uses_device_time_and_sorts_first(client, admin):
     store = client.app.state.store
     _, _, ids = seed(store)
     edited = (datetime.now(UTC) - timedelta(hours=2)).replace(microsecond=0)
+    with store.connect() as conn:
+        conn.execute("UPDATE works SET date_modified=?", ((edited - timedelta(days=1)).isoformat(),))
     response = client.patch(
         f"/api/v1/media/{ids['Alpha']}/personal",
         headers={**admin, "X-Modified-At": edited.isoformat().replace("+00:00", "Z")},
@@ -52,13 +54,15 @@ def test_modification_date_never_moves_backwards_or_to_the_future(client, admin)
 
 def test_changed_source_edition_modifies_existing_work_only(store):
     source_id, records, ids = seed(store)
+    with store.connect() as conn:
+        conn.execute("UPDATE works SET date_modified=?", ("2000-01-01T00:00:00+00:00",))
     records[2] = Record("2", "movie", "Charlie", watched=True,
                         identifiers={"imdb": "tt7654322"})
     store.apply_snapshot(source_id, records + [Record("3", "movie", "Delta")])
     rows = {item["title"]: item for item in store.media()["items"]}
-    assert rows["Charlie"]["date_modified"] is not None
-    assert rows["Delta"]["date_modified"] is None
-    assert rows["Alpha"]["date_modified"] is None
+    assert rows["Charlie"]["date_modified"] > "2000-01-01T00:00:00+00:00"
+    assert rows["Delta"]["date_modified"] > "2000-01-01T00:00:00+00:00"
+    assert rows["Alpha"]["date_modified"] == "2000-01-01T00:00:00+00:00"
 
 
 def test_rescan_preserves_modification_date(store):
@@ -73,3 +77,17 @@ def test_web_interface_offers_modification_sort(client):
     page = client.get("/").text
     assert '<option value="date_modified">Date de modification</option>' in page
     assert '"Date de modification": "Date modified"' in client.get("/static/i18n.js").text
+
+
+
+def test_metadata_refresh_and_same_personal_state_do_not_touch(store):
+    source_id, records, ids = seed(store)
+    store.update_personal(ids["Alpha"], {"user_rating": 7})
+    stamp = store.detail(ids["Alpha"])["date_modified"]
+    records[0].plot = "Refreshed plot"
+    records[0].rating = 9
+    records[0].poster = ["https://example.com/poster.jpg"]
+    store.apply_snapshot(source_id, records)
+    store.update_personal(ids["Alpha"], {"user_rating": 7})
+    store.set_custom_title(ids["Alpha"], "Custom")
+    assert store.detail(ids["Alpha"])["date_modified"] == stamp

@@ -1397,7 +1397,8 @@ class Store:
             if not current:
                 raise RuntimeError("Internal edition was not saved.")
             work_id = current["work_id"]
-            self._touch(conn, [work_id])
+            if not existing:
+                self._touch(conn, [work_id])
         return {"id": work_id, "item_id": external_key}
 
     @staticmethod
@@ -1504,6 +1505,7 @@ class Store:
                     (str(uuid4()), work_id, "internal", external_key, encode(payload)),
                 )
                 self._rebuild(conn, work_id)
+                self._touch(conn, [work_id], propagate=False)
                 occupied.add((season, number))
                 imported += 1
         return {"added": imported, "total": len(episodes)}
@@ -1582,7 +1584,6 @@ class Store:
                              (work_id, now()))
             self._save_editor_payload(conn, work_id, payload)
             self._rebuild(conn, work_id)
-            self._touch(conn, [work_id])
 
     def set_edition_hdr(self, work_id: str, edition_id: str, formats: list[str] | None) -> None:
         with self.connect() as conn:
@@ -1599,7 +1600,6 @@ class Store:
             payload["edition_hdr_overrides"] = overrides
             self._save_editor_payload(conn, work_id, payload)
             self._rebuild(conn, work_id)
-            self._touch(conn, [work_id])
 
     def set_edition_technical_formats(
         self, work_id: str, edition_id: str, changes: dict[str, list[str] | None]
@@ -1631,7 +1631,6 @@ class Store:
             payload["edition_format_overrides"] = overrides
             self._save_editor_payload(conn, work_id, payload)
             self._rebuild(conn, work_id)
-            self._touch(conn, [work_id])
 
     @staticmethod
     def _edition_formats(
@@ -1779,7 +1778,6 @@ class Store:
                 (work_id, encode(payload), now()),
             )
             self._rebuild(conn, work_id)
-            self._touch(conn, [work_id])
 
     @staticmethod
     def _physical_edition_fields(details: dict | None) -> dict:
@@ -1953,7 +1951,6 @@ class Store:
             conn.execute("UPDATE records SET payload=? WHERE id=?",
                          (encode(payload), row["id"]))
             self._rebuild(conn, row["work_id"])
-            self._touch(conn, [row["work_id"]])
             return {"id": row["work_id"], "item_id": external_key.lower()}
 
     def delete_internal_media(self, external_key: str) -> None:
@@ -1987,7 +1984,6 @@ class Store:
                 conn.execute("DELETE FROM collection_items WHERE work_id=?", (work_id,))
             conn.execute("DELETE FROM records WHERE id=?", (row["id"],))
             self._rebuild(conn, row["work_id"])
-            self._touch(conn, [row["work_id"]])
             self._prune(conn)
 
     def has_multiple_kodi_movie_versions(self, source_id: str) -> bool:
@@ -2058,6 +2054,12 @@ class Store:
             # A new edition of a known work, or a changed one (e.g. Kodi watch
             # status), modifies that work; a newly created work is only added.
             existing_works = previous_artwork.keys()
+            added_editions = set()
+            personal_candidates = set()
+            previous_personal = {
+                row["id"]: self._personal_modification_state(row)
+                for row in conn.execute("SELECT id,user_rating,watch_status,play_count FROM works")
+            }
             # Only changed/removed works need their metadata and FTS rebuilt.
             # A no-op snapshot must not rewrite thousands of SQLite rows.
             affected = set()
@@ -2094,6 +2096,12 @@ class Store:
                     record_id = str(uuid4())
                     conflicts += conflict
                     inserted += 1
+                if not existing:
+                    added_editions.add(work_id)
+                elif existing["work_id"] == work_id:
+                    if (bool(previous.get("watched")) != bool(record.watched)
+                            or (previous.get("user_rating") or None) != (record.user_rating or None)):
+                        personal_candidates.add(work_id)
                 resolved[record.external_key] = work_id
                 if record.parent_key:
                     payload["parent_id"] = resolved.get(record.parent_key)
@@ -2182,7 +2190,17 @@ class Store:
                             "(SELECT list_id FROM list_items WHERE work_id=?)",
                             (work_id,),
                         )
-            self._touch(conn, (affected | affected_series) & existing_works)
+            # Metadata, technical formats, removals and new episode inventory
+            # never change the date of an existing work.
+            personal_changes = set()
+            for work_id in personal_candidates & existing_works:
+                current = conn.execute(
+                    "SELECT user_rating,watch_status,play_count FROM works WHERE id=?", (work_id,)
+                ).fetchone()
+                if current and self._personal_modification_state(current) != previous_personal[work_id]:
+                    personal_changes.add(work_id)
+            self._touch(conn, (added_editions | personal_changes) & existing_works)
+            self._touch(conn, affected - existing_works, propagate=False)
             if deleted or reassigned:
                 self._prune(conn)
             # Includes legacy works imported before title matching existed. Only
@@ -2475,6 +2493,12 @@ class Store:
                     "updated_at=excluded.updated_at",
                     (keep, encode(merged_enrichment), timestamp),
                 )
+            conn.execute(
+                "UPDATE works SET date_modified=COALESCE(MAX(date_modified,"
+                "(SELECT date_modified FROM works WHERE id=?)),date_modified,"
+                "(SELECT date_modified FROM works WHERE id=?)) WHERE id=?",
+                (drop, drop, keep),
+            )
             conn.execute("UPDATE records SET work_id=? WHERE work_id=?", (keep, drop))
             # Parent IDs in edition JSON are not covered by SQLite's FK actions.
             # Preserve links to the surviving series before deleting the loser.
@@ -2927,7 +2951,14 @@ class Store:
         )
 
     @staticmethod
-    def _touch(conn: sqlite3.Connection, work_ids) -> None:
+    def _personal_modification_state(row) -> tuple:
+        watched = row["watch_status"] == "watched" or (
+            row["watch_status"] == "in_progress" and (row["play_count"] or 0) > 0
+        )
+        return (row["user_rating"] or None, watched)
+
+    @staticmethod
+    def _touch(conn: sqlite3.Connection, work_ids, *, propagate: bool = True) -> None:
         """Record a modification of works, and of the series of any episode.
 
         The time comes from the editing device when it replays a journaled
@@ -2940,11 +2971,15 @@ class Store:
         for start in range(0, len(ids), 500):
             chunk = ids[start:start + 500]
             slots = ",".join("?" for _ in chunk)
+            predicate = "id IN (" + slots + ")"
+            params = tuple(chunk)
+            if propagate:
+                predicate += " OR id IN (SELECT parent_id FROM works WHERE kind='episode' AND id IN (" + slots + "))"
+                params += tuple(chunk)
             conn.execute(
-                "UPDATE works SET date_modified=? WHERE (id IN (" + slots + ") OR id IN "
-                "(SELECT parent_id FROM works WHERE kind='episode' AND id IN (" + slots + ")))"
+                "UPDATE works SET date_modified=? WHERE (" + predicate + ")"
                 " AND (date_modified IS NULL OR date_modified<?)",
-                (stamp, *chunk, *chunk, stamp),
+                (stamp, *params, stamp),
             )
 
     @staticmethod
@@ -4451,7 +4486,10 @@ class Store:
     def update_personal(self, work_id: str, changes: dict) -> bool:
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            if not conn.execute("SELECT 1 FROM works WHERE id=?", (work_id,)).fetchone():
+            before = conn.execute(
+                "SELECT user_rating,watch_status,play_count FROM works WHERE id=?", (work_id,)
+            ).fetchone()
+            if not before:
                 return False
             conn.execute("INSERT OR IGNORE INTO personal(work_id) VALUES(?)", (work_id,))
             for name, value in changes.items():
@@ -4477,7 +4515,11 @@ class Store:
                         conn.execute("UPDATE records SET payload=? WHERE id=?",
                                      (encode(payload), record["id"]))
             self._rebuild(conn, work_id)
-            self._touch(conn, [work_id])
+            after = conn.execute(
+                "SELECT user_rating,watch_status,play_count FROM works WHERE id=?", (work_id,)
+            ).fetchone()
+            if self._personal_modification_state(before) != self._personal_modification_state(after):
+                self._touch(conn, [work_id])
         return True
 
     def artwork_changes(self, after: int = 0, limit: int = 200) -> dict:
