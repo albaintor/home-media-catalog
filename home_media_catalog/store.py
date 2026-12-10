@@ -2051,10 +2051,12 @@ class Store:
                 row["id"]: (row["poster"], row["fanart"])
                 for row in conn.execute("SELECT id,poster,fanart FROM works")
             }
-            # A new edition of a known work, or a changed one (e.g. Kodi watch
-            # status), modifies that work; a newly created work is only added.
             existing_works = previous_artwork.keys()
-            added_editions = set()
+            source_counts_before = {}
+            for row in old.values():
+                key = row["work_id"]
+                source_counts_before[key] = source_counts_before.get(key, 0) + 1
+            source_counts_after = {}
             personal_candidates = set()
             previous_personal = {
                 row["id"]: self._personal_modification_state(row)
@@ -2063,7 +2065,6 @@ class Store:
             # Only changed/removed works need their metadata and FTS rebuilt.
             # A no-op snapshot must not rewrite thousands of SQLite rows.
             affected = set()
-            affected_series = set()
             seen = set()
             resolved = {}
             inserted = updated = unchanged = conflicts = reassigned = 0
@@ -2096,10 +2097,12 @@ class Store:
                     record_id = str(uuid4())
                     conflicts += conflict
                     inserted += 1
-                if not existing:
-                    added_editions.add(work_id)
-                elif existing["work_id"] == work_id:
-                    if (bool(previous.get("watched")) != bool(record.watched)
+                source_counts_after[work_id] = source_counts_after.get(work_id, 0) + 1
+                if existing and existing["work_id"] == work_id:
+                    same_inventory = (record.kind != "tvshow" or
+                        (previous.get("metadata") or {}).get("total_episodes") ==
+                        record.metadata.get("total_episodes"))
+                    if ((same_inventory and bool(previous.get("watched")) != bool(record.watched))
                             or (previous.get("user_rating") or None) != (record.user_rating or None)):
                         personal_candidates.add(work_id)
                 resolved[record.external_key] = work_id
@@ -2116,12 +2119,6 @@ class Store:
                     unchanged += 1
                     continue
                 affected.add(work_id)
-                # A new or moved episode also changes its existing series,
-                # even though its own work is not in existing_works yet.
-                if record.kind == "episode":
-                    affected_series.add(payload.get("parent_id"))
-                    if existing:
-                        affected_series.add(json.loads(existing["payload"]).get("parent_id"))
                 conn.execute(
                     "INSERT INTO records(id,work_id,source_id,external_key,payload) VALUES(?,?,?,?,?) ON CONFLICT(source_id,external_key) DO UPDATE SET work_id=excluded.work_id,payload=excluded.payload",
                     (record_id, work_id, source_id, record.external_key, encoded),
@@ -2143,8 +2140,6 @@ class Store:
                     removed_work_ids.add(row["work_id"])
                     affected.add(row["work_id"])
                     removed_payload = json.loads(row["payload"])
-                    if removed_payload.get("kind") == "episode":
-                        affected_series.add(removed_payload.get("parent_id"))
                     title = removed_payload.get("title") or key
                     if title not in removed_title_set:
                         removed_title_set.add(title)
@@ -2199,6 +2194,8 @@ class Store:
                 ).fetchone()
                 if current and self._personal_modification_state(current) != previous_personal[work_id]:
                     personal_changes.add(work_id)
+            added_editions = {work_id for work_id, count in source_counts_after.items()
+                              if count > source_counts_before.get(work_id, 0)}
             self._touch(conn, (added_editions | personal_changes) & existing_works)
             self._touch(conn, affected - existing_works, propagate=False)
             if deleted or reassigned:

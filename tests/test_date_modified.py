@@ -83,6 +83,9 @@ def test_web_interface_offers_modification_sort(client):
 def test_metadata_refresh_and_same_personal_state_do_not_touch(store):
     source_id, records, ids = seed(store)
     store.update_personal(ids["Alpha"], {"user_rating": 7})
+    with store.connect() as conn:
+        conn.execute("UPDATE works SET date_modified=? WHERE id=?",
+                     ("2000-01-01T00:00:00+00:00", ids["Alpha"]))
     stamp = store.detail(ids["Alpha"])["date_modified"]
     records[0].plot = "Refreshed plot"
     records[0].rating = 9
@@ -91,3 +94,29 @@ def test_metadata_refresh_and_same_personal_state_do_not_touch(store):
     store.update_personal(ids["Alpha"], {"user_rating": 7})
     store.set_custom_title(ids["Alpha"], "Custom")
     assert store.detail(ids["Alpha"])["date_modified"] == stamp
+
+
+
+def test_new_source_and_episode_personal_change_only(store):
+    source = store.save_source({"name": "Kodi", "type": "kodi"})
+    records = [
+        Record("show", "tvshow", "Series", identifiers={"imdb": "tt7654999"}),
+        Record("e1", "episode", "Episode 1", parent_key="show", season=1, episode=1),
+    ]
+    store.apply_snapshot(source["id"], records)
+    with store.connect() as conn:
+        ids = {row["title"]: row["id"] for row in conn.execute("SELECT id,title FROM works")}
+        conn.execute("UPDATE works SET date_modified='2000-01-01T00:00:00+00:00'")
+    baseline = store.detail(ids["Series"])["date_modified"]
+    records.append(Record("e2", "episode", "Episode 2", parent_key="show", season=1, episode=2))
+    store.apply_snapshot(source["id"], records)
+    assert store.detail(ids["Series"])["date_modified"] == baseline
+    store.update_personal(ids["Episode 1"], {"watched": True})
+    assert store.detail(ids["Series"])["date_modified"] > baseline
+    with store.connect() as conn:
+        conn.execute("UPDATE works SET date_modified=? WHERE id=?", (baseline, ids["Series"]))
+    physical = store.save_source({"name": "Collection", "type": "clz"})
+    store.apply_snapshot(physical["id"], [
+        Record("disc", "tvshow", "Series", identifiers={"imdb": "tt7654999"})
+    ])
+    assert store.detail(ids["Series"])["date_modified"] > baseline
