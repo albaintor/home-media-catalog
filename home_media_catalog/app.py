@@ -2817,6 +2817,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # Enrichments made before countries of origin were stored.
                 and (detail.get("country") or detail.get("origin_countries") is not None)
                 and (detail["kind"] != "tvshow" or detail.get("season_posters_cached"))
+                and (detail.get("external_ids_checked") or detail.get("identifiers", {}).get("imdb")
+                     or not any(e.get("source_type") == "internal" for e in detail.get("editions", [])))
             ):
                 return {**detail, "tmdb_available": bool(settings.tmdb_api_token.strip())}
             retry_state = await asyncio.to_thread(store.tmdb_retry_state)

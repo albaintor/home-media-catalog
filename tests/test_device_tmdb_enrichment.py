@@ -185,3 +185,25 @@ def test_tmdb_origin_countries_prefer_origin_then_production():
         {"iso_3166_1": "FR"}, {"iso_3166_1": "FR"}, {"iso_3166_1": "bad"}
     ]}) == ["FR"]
     assert tmdb_origin_countries({}) == []
+
+
+
+def test_tmdb_cross_reference_survives_rescan_without_touching_date(store):
+    from uuid import uuid4
+
+    work = store.save_internal_media({
+        "id": str(uuid4()), "title": "Internal film", "kind": "movie",
+        "tmdb_id": "4400",
+    })["id"]
+    stamp = store.detail(work)["date_modified"]
+    assert store.detail(work)["identifiers"].get("imdb") is None
+    assert work in store.tmdb_enrichment_candidates()
+    result = store.merge_device_tmdb_enrichment([
+        _device_item(work, external_ids_checked=True)
+    ])
+    assert result["accepted"] == [work]
+    assert store.detail(work)["identifiers"]["imdb"] == ["tt1234567"]
+    assert store.detail(work)["date_modified"] == stamp
+    store.set_custom_title(work, "New title")
+    assert store.detail(work)["identifiers"]["imdb"] == ["tt1234567"]
+    assert work not in store.tmdb_enrichment_candidates()

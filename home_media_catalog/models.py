@@ -688,6 +688,7 @@ class MediaDetail(MediaSummary):
     lists: list[ListView] = Field(default_factory=list)
     tmdb_available: bool = False
     season_posters_cached: bool = False
+    external_ids_checked: bool = False
     enriched_at: str | None = None
 
 

@@ -2919,6 +2919,21 @@ class Store:
                     "INSERT OR IGNORE INTO identifiers VALUES(?,?,?,?)",
                     (work_id, primary["kind"], namespace, value),
                 )
+        # Persist an exact TMDB cross-reference through every source rebuild;
+        # never replace a source's explicit IMDb identity with enrichment.
+        if enrichment:
+            enriched_ids = json.loads(enrichment[0])
+            imdb = enriched_ids.get("imdb_id")
+            if (isinstance(imdb, str) and re.fullmatch(r"tt[0-9]{5,12}", imdb)
+                    and conn.execute(
+                        "SELECT 1 FROM identifiers WHERE work_id=? AND namespace='tmdb' AND value=?",
+                        (work_id, str(enriched_ids.get("tmdb_id") or "")),
+                    ).fetchone()
+                    and not conn.execute(
+                        "SELECT 1 FROM identifiers WHERE work_id=? AND namespace='imdb'", (work_id,)
+                    ).fetchone()):
+                conn.execute("INSERT OR IGNORE INTO identifiers VALUES(?,?,?,?)",
+                             (work_id, primary["kind"], "imdb", imdb))
 
     @staticmethod
     def _prune(conn: sqlite3.Connection) -> None:
@@ -4478,6 +4493,7 @@ class Store:
             "enriched_at": cached["updated_at"] if cached and
                 "people" in enriched and "trailers" in enriched else None,
             "season_posters_cached": "season_posters" in enriched,
+            "external_ids_checked": enriched.get("external_ids_checked") is True,
         }
 
     def update_personal(self, work_id: str, changes: dict) -> bool:
@@ -4612,6 +4628,10 @@ class Store:
             # Refreshing credits must not erase an uploaded/repaired poster.
             if previous:
                 old_payload = json.loads(previous["payload"])
+                if str(old_payload.get("tmdb_id")) == str(payload.get("tmdb_id")):
+                    for field in ("imdb_id", "external_ids_checked"):
+                        if field not in payload and field in old_payload:
+                            payload = {**payload, field: old_payload[field]}
                 for field in ("custom_title", "metadata_overrides", "edition_hdr_overrides",
                               "edition_format_overrides"):
                     if field in old_payload:
@@ -5194,7 +5214,10 @@ class Store:
         """
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT DISTINCT w.id,e.payload FROM works w "
+                "SELECT DISTINCT w.id,e.payload,"
+                "EXISTS(SELECT 1 FROM records ir WHERE ir.work_id=w.id AND ir.source_id='internal') AS internal,"
+                "EXISTS(SELECT 1 FROM identifiers i WHERE i.work_id=w.id AND i.namespace='imdb') AS has_imdb "
+                "FROM works w "
                 "JOIN records r ON r.work_id=w.id "
                 "JOIN sources s ON s.id=r.source_id "
                 "LEFT JOIN enrichment e ON e.work_id=w.id "
@@ -5208,7 +5231,8 @@ class Store:
             row["id"] for row in rows
             if not row["payload"] or not all(
                 field in json.loads(row["payload"]) for field in ("people", "trailers")
-            )
+            ) or (row["internal"] and not row["has_imdb"] and
+                  not json.loads(row["payload"]).get("external_ids_checked"))
         ]
 
     def tmdb_enrichment_revisions(self) -> list[dict[str, str]]:
@@ -5363,6 +5387,12 @@ class Store:
                     ))
                 if not payload.get("tmdb_id"):
                     payload["tmdb_id"] = tmdb_id
+                if tmdb_id in known_tmdb and str(payload.get("tmdb_id")) == tmdb_id:
+                    if (not known_imdb and isinstance(imdb_id, str)
+                            and re.fullmatch(r"tt[0-9]{5,12}", imdb_id)):
+                        payload.setdefault("imdb_id", imdb_id)
+                    if item.get("external_ids_checked") is True:
+                        payload["external_ids_checked"] = True
                 if poster and not payload.get("poster"):
                     payload["poster"] = poster
                 countries = item.get("origin_countries")

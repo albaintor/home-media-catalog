@@ -211,7 +211,7 @@ async def enrich_tmdb(detail: dict, token: str) -> dict:
                 tmdb_id = str(matches[0]["id"])
             data = await get(
                 f"{kind}/{tmdb_id}",
-                append_to_response="credits,videos",
+                append_to_response="credits,videos,external_ids",
                 language="fr-FR",
                 include_video_language="fr,en,null",
             )
@@ -264,9 +264,14 @@ async def enrich_tmdb(detail: dict, token: str) -> dict:
                         and re.fullmatch(r"/[A-Za-z0-9_.-]+", path)
                     ):
                         season_posters[str(number)] = "https://image.tmdb.org/t/p/w342" + path
+            external = data.get("external_ids")
+            imdb_id = (external or {}).get("imdb_id") or data.get("imdb_id")
             return {
                 "people": people,
                 "trailers": list(dict.fromkeys(trailers)),
+                **({"imdb_id": imdb_id} if isinstance(imdb_id, str)
+                   and re.fullmatch(r"tt[0-9]{5,12}", imdb_id) else {}),
+                **({"external_ids_checked": True} if isinstance(external, dict) else {}),
                 "tmdb_id": tmdb_id,
                 "origin_countries": tmdb_origin_countries(data),
                 **({"tmdb_popularity": popularity} if isinstance((popularity := data.get("popularity")), (int, float)) and not isinstance(popularity, bool) and math.isfinite(popularity) and popularity >= 0 else {}),
