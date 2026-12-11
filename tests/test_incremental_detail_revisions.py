@@ -82,3 +82,22 @@ def test_api_keeps_legacy_response_and_supports_compact_identity(client, admin):
     assert client.post(path, headers=admin, json={
         "ids": requested, "known_revisions": {"not-requested": "a" * 64}
     }).status_code == 422
+
+
+def test_public_metrics_and_personal_state_do_not_invalidate_rich_detail(store):
+    source, records, ids = seed(store)
+    before = revisions(store)
+    store.update_personal(ids["Alpha"], {"user_rating": 9, "watched": True})
+    records[0].watched = True
+    records[0].play_count = 1
+    records[0].resume_seconds = 42
+    records[0].total_seconds = 100
+    store.apply_snapshot(source, records)
+    store.save_tmdb_rating(ids["Alpha"], 8.5, 23)
+    assert revisions(store) == before
+    manifest = {item["media_id"]: item for item in store.detail_revisions()}
+    alpha = manifest[ids["Alpha"]]
+    detail = store.detail(ids["Alpha"])
+    assert alpha["personal"] == {"user_rating": 9, "watched": True}
+    assert alpha["edition_playback"][0]["resume_seconds"] == detail["editions"][0]["resume_seconds"]
+    assert alpha["edition_playback"][0]["play_count"] == detail["editions"][0]["play_count"]

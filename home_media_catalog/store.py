@@ -4323,6 +4323,7 @@ class Store:
         identical source reimports compare equal. Summary fields are included
         except date_modified; a changed edition, enrichment or override is
         detected even when the work's public summary is otherwise identical.
+        Personal state and public metrics are replicated separately.
         """
         hashes: dict[str, Any] = {}
         def add(work_id: str, section: str, values: Any) -> None:
@@ -4346,9 +4347,10 @@ class Store:
                 # Explicit personal overrides and edition resumes are below.
                 for field in ("date_modified", "date_added", "last_played",
                               "watch_status", "play_count", "resume_seconds",
-                              "total_seconds", "user_rating", "search_text", "sort_title"):
+                              "total_seconds", "user_rating", "rating", "popularity",
+                              "search_text", "sort_title"):
                     value.pop(field, None)
-                hashes[work_id] = hashlib.sha256(b"hmc-rich-detail-v1\\0")
+                hashes[work_id] = hashlib.sha256(b"hmc-rich-detail-v2\\0")
                 add(work_id, "work", value)
             queries = (
                 ("records", "SELECT r.work_id,r.id,r.source_id,r.external_key,r.payload,"
@@ -4358,10 +4360,6 @@ class Store:
                  f"WHERE work_id IN ({slots}) ORDER BY work_id,namespace,value"),
                 ("enrichment", "SELECT work_id,payload,updated_at FROM enrichment "
                  f"WHERE work_id IN ({slots}) ORDER BY work_id"),
-                ("personal", "SELECT work_id,user_rating,watched FROM personal "
-                 f"WHERE work_id IN ({slots}) ORDER BY work_id"),
-                ("resume", "SELECT work_id,edition_id,position_seconds,total_seconds,updated_at "
-                 f"FROM playback_resume WHERE work_id IN ({slots}) ORDER BY work_id,edition_id"),
                 ("lists", "SELECT i.work_id,l.id,l.name,l.description FROM list_items i "
                  "JOIN lists l ON l.id=i.list_id "
                  f"WHERE i.work_id IN ({slots}) ORDER BY i.work_id,l.id"),
@@ -4371,16 +4369,83 @@ class Store:
                     value = dict(row)
                     work_id = value.pop("work_id")
                     if "payload" in value:
-                        value["payload"] = json.loads(value["payload"])
+                        payload = json.loads(value["payload"])
+                        if section == "records":
+                            for key in ("watched", "play_count", "resume_seconds",
+                                        "total_seconds", "last_played", "user_rating", "rating"):
+                                payload.pop(key, None)
+                            metadata = payload.get("metadata") or {}
+                            metadata.pop("watched_episodes", None)
+                            metadata.pop("tmdb_popularity", None)
+                        elif section == "enrichment":
+                            for key in ("tmdb_rating", "tmdb_rating_refreshed_at", "tmdb_popularity"):
+                                payload.pop(key, None)
+                            if not payload:
+                                continue
+                        value["payload"] = payload
                     add(work_id, section, value)
         return {key: value.hexdigest() for key, value in hashes.items()}
 
-    def detail_revisions(self) -> list[dict[str, str]]:
+    @classmethod
+    def _detail_personal_states_in_transaction(
+        cls, conn: sqlite3.Connection, work_ids: list[str]
+    ) -> dict[str, dict[str, Any]]:
+        """Replicate mutable personal/edition fields without downloading credits.
+
+        Use the same resume precedence as the full detail serializer. The
+        manifest is read in the very same transaction as the technical hash.
+        """
+        result = {key: {"personal": {"user_rating": None, "watched": None},
+                        "edition_playback": []} for key in work_ids}
+        for start in range(0, len(work_ids), 500):
+            chunk = work_ids[start:start + 500]
+            if not chunk:
+                continue
+            slots = ",".join("?" for _ in chunk)
+            for row in conn.execute(
+                f"SELECT work_id,user_rating,watched FROM personal WHERE work_id IN ({slots})", chunk
+            ):
+                result[row["work_id"]]["personal"] = {
+                    "user_rating": row["user_rating"],
+                    "watched": bool(row["watched"]) if row["watched"] is not None else None,
+                }
+            resumes = {
+                (row["work_id"], row["edition_id"]): dict(row)
+                for row in conn.execute(
+                    "SELECT work_id,edition_id,position_seconds,total_seconds,updated_at "
+                    f"FROM playback_resume WHERE work_id IN ({slots})", chunk
+                )
+            }
+            for row in conn.execute(
+                f"SELECT id,work_id,payload FROM records WHERE work_id IN ({slots}) ORDER BY work_id,id",
+                chunk
+            ):
+                payload = json.loads(row["payload"])
+                played = cls._kodi_played_at(payload.get("last_played"))
+                fields = {key: payload.get(key) for key in
+                          ("watched", "play_count", "resume_seconds", "total_seconds", "last_played")}
+                fields["playback_updated_at"] = played.isoformat(timespec="milliseconds") if played else None
+                resume = resumes.get((row["work_id"], row["id"]))
+                if resume and not cls._resume_superseded(resume, payload.get("last_played")):
+                    fields.update(resume_seconds=resume["position_seconds"],
+                                  total_seconds=resume["total_seconds"],
+                                  playback_updated_at=resume["updated_at"])
+                metadata = payload.get("metadata") or {}
+                result[row["work_id"]]["edition_playback"].append({
+                    "id": row["id"], **fields,
+                    "volatile_metadata": {key: metadata[key] for key in
+                                          ("watched_episodes", "tmdb_popularity") if key in metadata},
+                })
+        return result
+
+    def detail_revisions(self) -> list[dict[str, Any]]:
         with self.connect() as conn:
             conn.execute("BEGIN")
             ids = [row[0] for row in conn.execute("SELECT id FROM works ORDER BY id")]
             revisions = self._detail_revisions_in_transaction(conn, ids)
-        return [{"media_id": key, "revision": value} for key, value in revisions.items()]
+            personal = self._detail_personal_states_in_transaction(conn, ids)
+        return [{"media_id": key, "revision": value, **personal[key]}
+                for key, value in revisions.items()]
 
     def details_bulk(self, work_ids: list[str], *,
                      known_revisions: dict[str, str] | None = None,
