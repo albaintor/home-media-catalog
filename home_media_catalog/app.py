@@ -2407,6 +2407,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def facets():
         return store.facets()
 
+    @app.get(
+        API + "/catalogue/detail-revisions",
+        tags=["Catalogue"],
+        dependencies=[Depends(authenticated)],
+    )
+    def catalogue_detail_revisions():
+        return {"items": store.detail_revisions()}
+
     @app.post(
         API + "/media/details/batch",
         tags=["Catalogue"],
@@ -2419,17 +2427,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 or any(not isinstance(value, str) or not value or len(value) > 128
                        for value in ids)):
             raise HTTPException(422, "Supply 1 to 100 valid media identifiers.")
-        details = store.details_bulk(ids)
+        known = data.get("known_revisions")
+        if known is not None and (
+            not isinstance(known, dict) or len(known) > 100
+            or any(key not in ids or not isinstance(value, str) or len(value) != 64
+                   for key, value in known.items())
+        ):
+            raise HTTPException(422, "Invalid known detail revisions.")
+        include_revisions = data.get("include_revisions") is True or known is not None
+        details = store.details_bulk(ids, known_revisions=known,
+                                     include_revisions=include_revisions)
         tmdb_available = bool(settings.tmdb_api_token.strip())
-        # Use exactly the same DTO validation/defaults as GET /media/{id}.
-        return {
-            "items": [
-                MediaDetail.model_validate(
-                    {**detail, "tmdb_available": tmdb_available}
-                ).model_dump(mode="json")
-                for detail in details
-            ]
-        }
+        # Preserve the old response unless a client opts into revisions.
+        items = []
+        for detail in details:
+            if detail.get("identity_only") is True:
+                items.append(detail)
+                continue
+            item = MediaDetail.model_validate(
+                {**detail, "tmdb_available": tmdb_available}
+            ).model_dump(mode="json")
+            if include_revisions and detail.get("detail_revision"):
+                item["detail_revision"] = detail["detail_revision"]
+            items.append(item)
+        return {"items": items}
 
     @app.get(
         API + "/media/{media_id}",

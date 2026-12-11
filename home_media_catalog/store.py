@@ -4312,20 +4312,121 @@ class Store:
             conn.execute("BEGIN")
             return self._detail_in_transaction(conn, work_id)
 
-    def details_bulk(self, work_ids: list[str]) -> list[dict[str, Any]]:
-        """Return details from one consistent, indexed SQLite read transaction."""
+    @staticmethod
+    def _detail_revisions_in_transaction(
+        conn: sqlite3.Connection, work_ids: list[str]
+    ) -> dict[str, str]:
+        """Fingerprint the inputs to rich details, not the personal modification date.
+
+        Use bulk indexed reads instead of assembling cast, trailers and editions
+        for every cached work. Stable ordering and JSON canonicalization make
+        identical source reimports compare equal. Summary fields are included
+        except date_modified; a changed edition, enrichment or override is
+        detected even when the work's public summary is otherwise identical.
+        """
+        hashes: dict[str, Any] = {}
+        def add(work_id: str, section: str, values: Any) -> None:
+            digest = hashes.get(work_id)
+            if digest is not None:
+                digest.update(json.dumps([section, values], sort_keys=True,
+                    ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
+                digest.update(b"\\n")
+
+        for start in range(0, len(work_ids), 500):
+            chunk = work_ids[start:start + 500]
+            if not chunk:
+                continue
+            slots = ",".join("?" for _ in chunk)
+            for row in conn.execute(
+                f"SELECT * FROM works WHERE id IN ({slots}) ORDER BY id", chunk
+            ):
+                value = dict(row)
+                work_id = value.pop("id")
+                # These are summary/personal fields, synchronized independently.
+                # Explicit personal overrides and edition resumes are below.
+                for field in ("date_modified", "date_added", "last_played",
+                              "watch_status", "play_count", "resume_seconds",
+                              "total_seconds", "user_rating", "search_text", "sort_title"):
+                    value.pop(field, None)
+                hashes[work_id] = hashlib.sha256(b"hmc-rich-detail-v1\\0")
+                add(work_id, "work", value)
+            queries = (
+                ("records", "SELECT r.work_id,r.id,r.source_id,r.external_key,r.payload,"
+                 "s.name,s.type FROM records r JOIN sources s ON s.id=r.source_id "
+                 f"WHERE r.work_id IN ({slots}) ORDER BY r.work_id,r.id"),
+                ("identifiers", "SELECT work_id,namespace,value FROM identifiers "
+                 f"WHERE work_id IN ({slots}) ORDER BY work_id,namespace,value"),
+                ("enrichment", "SELECT work_id,payload,updated_at FROM enrichment "
+                 f"WHERE work_id IN ({slots}) ORDER BY work_id"),
+                ("personal", "SELECT work_id,user_rating,watched FROM personal "
+                 f"WHERE work_id IN ({slots}) ORDER BY work_id"),
+                ("resume", "SELECT work_id,edition_id,position_seconds,total_seconds,updated_at "
+                 f"FROM playback_resume WHERE work_id IN ({slots}) ORDER BY work_id,edition_id"),
+                ("lists", "SELECT i.work_id,l.id,l.name,l.description FROM list_items i "
+                 "JOIN lists l ON l.id=i.list_id "
+                 f"WHERE i.work_id IN ({slots}) ORDER BY i.work_id,l.id"),
+            )
+            for section, query in queries:
+                for row in conn.execute(query, chunk):
+                    value = dict(row)
+                    work_id = value.pop("work_id")
+                    if "payload" in value:
+                        value["payload"] = json.loads(value["payload"])
+                    add(work_id, section, value)
+        return {key: value.hexdigest() for key, value in hashes.items()}
+
+    def detail_revisions(self) -> list[dict[str, str]]:
+        with self.connect() as conn:
+            conn.execute("BEGIN")
+            ids = [row[0] for row in conn.execute("SELECT id FROM works ORDER BY id")]
+            revisions = self._detail_revisions_in_transaction(conn, ids)
+        return [{"media_id": key, "revision": value} for key, value in revisions.items()]
+
+    def details_bulk(self, work_ids: list[str], *,
+                     known_revisions: dict[str, str] | None = None,
+                     include_revisions: bool = False) -> list[dict[str, Any]]:
+        """Return changed rich details, or compact identities for known revisions.
+
+        The legacy request without revisions retains its original response.
+        The compact row still carries every edition identity needed to safely
+        reconcile local Kodi UUIDs before replaying optimistic edits.
+        """
         if len(work_ids) > 100:
             raise ValueError("Too many requested media details.")
         with self.connect() as conn:
             conn.execute("BEGIN")
-            return [
-                {
-                    **detail,
-                    "writeback_state": self._writeback_state_in_transaction(conn, work_id),
-                }
-                for work_id in dict.fromkeys(work_ids)
-                if (detail := self._detail_in_transaction(conn, work_id)) is not None
-            ]
+            ids = list(dict.fromkeys(work_ids))
+            revisions = self._detail_revisions_in_transaction(conn, ids) if (
+                include_revisions or known_revisions is not None) else {}
+            result = []
+            for work_id in ids:
+                revision = revisions.get(work_id)
+                if revision and known_revisions is not None and known_revisions.get(work_id) == revision:
+                    work = conn.execute("SELECT kind FROM works WHERE id=?", (work_id,)).fetchone()
+                    editions = []
+                    for row in conn.execute(
+                        "SELECT r.id,r.source_id,r.external_key,r.payload,s.type "
+                        "FROM records r JOIN sources s ON s.id=r.source_id "
+                        "WHERE r.work_id=? ORDER BY r.id", (work_id,)
+                    ):
+                        metadata = json.loads(row["payload"]).get("metadata") or {}
+                        editions.append({
+                            "id": row["id"], "source_id": row["source_id"],
+                            "external_key": row["external_key"], "source_type": row["type"],
+                            "metadata": {key: metadata[key] for key in ("kodi_id", "file") if key in metadata},
+                        })
+                    result.append({"id": work_id, "kind": work["kind"],
+                                   "editions": editions, "detail_revision": revision,
+                                   "identity_only": True})
+                    continue
+                detail = self._detail_in_transaction(conn, work_id)
+                if detail is not None:
+                    result.append({
+                        **detail,
+                        "writeback_state": self._writeback_state_in_transaction(conn, work_id),
+                        **({"detail_revision": revision} if revision else {}),
+                    })
+            return result
 
     def _detail_in_transaction(
         self, conn: sqlite3.Connection, work_id: str
