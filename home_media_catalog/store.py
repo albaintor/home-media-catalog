@@ -5419,6 +5419,25 @@ class Store:
         return [{"media_id": row["work_id"], "updated_at": row["updated_at"]}
                 for row in rows]
 
+    def kodi_source_identities(self, source_id: str) -> list[dict[str, Any]]:
+        """Kodi edition identities of one source for local-first replicas.
+
+        A paired iPhone imports Kodi itself, then maps its provisional media
+        IDs to the NAS works by source + kind + Kodi ID. This index carries
+        only those identity fields, instead of every rich media detail.
+        """
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT w.id AS media_id,w.kind,r.id AS edition_id,r.external_key,"
+                " json_extract(r.payload,'$.metadata.kodi_id') AS kodi_id,"
+                " json_extract(r.payload,'$.metadata.file') AS file"
+                " FROM records r JOIN works w ON w.id=r.work_id"
+                " JOIN sources s ON s.id=r.source_id"
+                " WHERE r.source_id=? AND s.type='kodi' ORDER BY w.id,r.id",
+                (source_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     @staticmethod
     def _timestamp(value: Any) -> datetime | None:
         if not isinstance(value, str) or len(value) > 40:

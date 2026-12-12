@@ -529,6 +529,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "streaming_reference_unscoped",
                 "catalogue_popularity",
                 "client_work_ids",
+                "kodi_source_identities",
             ],
         }
 
@@ -4355,6 +4356,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.get(
+        API + "/sources/{source_id}/kodi-identities",
+        tags=["Sources"],
+        dependencies=[Depends(authenticated)],
+    )
+    def kodi_source_identities(source_id: str):
+        """Lightweight Kodi identity index used by paired iOS publication."""
+        source = store.source(source_id)
+        if not source or source.get("type") != "kodi":
+            raise HTTPException(404, "Unknown Kodi source.")
+        return {"items": store.kodi_source_identities(source_id)}
 
     @app.post(
         API + "/sources/scan-all",
