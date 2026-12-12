@@ -3595,6 +3595,98 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def playback_discovery():
         return await discover_upnp()
 
+    def validate_tv_pairing_payload(raw: object) -> tuple[str, str, str, str, int, str]:
+        if not isinstance(raw, dict) or set(raw) != {
+            "id", "kind", "name", "host", "port", "credential"
+        }:
+            raise HTTPException(422, "Invalid TV pairing request.")
+        pairing_id, kind = raw["id"], raw["kind"]
+        name, host, port, credential = (
+            raw["name"], raw["host"], raw["port"], raw["credential"]
+        )
+        if (
+            not isinstance(pairing_id, str) or not 1 <= len(pairing_id) <= 512
+            or any(ord(char) < 32 or char in "/?#" for char in pairing_id)
+            or kind != "apple"
+            or not isinstance(name, str) or not 1 <= len(name.strip()) <= 256
+            or not isinstance(host, str) or not 1 <= len(host) <= 253
+            or any(char in host for char in "/@?#")
+            or isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535
+            or not isinstance(credential, str) or not 1 <= len(credential) <= 16384
+        ):
+            raise HTTPException(422, "Invalid TV pairing request.")
+        try:
+            decoded = base64.b64decode(credential, validate=True)
+            record = json.loads(decoded)
+        except (binascii.Error, ValueError, UnicodeError):
+            raise HTTPException(422, "Invalid TV pairing credential.") from None
+        if (
+            not isinstance(record, dict) or set(record) != {"identity", "credentials"}
+            or not isinstance(record["identity"], dict)
+            or not isinstance(record["credentials"], dict)
+        ):
+            raise HTTPException(422, "Invalid TV pairing credential.")
+        return pairing_id, kind, name.strip(), host, port, credential
+
+    @app.get(API + "/playback/tv-pairings", include_in_schema=False)
+    def playback_tv_pairings(
+        request: Request, response: Response,
+        principal: Principal = Depends(authenticated),
+    ):
+        """Provision encrypted-at-rest TV credentials to paired admin clients."""
+        require_secure_playback_trust(request, principal)
+        private_credential_response(response)
+        result = []
+        for row in store.playback_tv_pairings():
+            try:
+                credential = cloud_auth.decrypt_secret(row["credential_cipher"])
+            except Exception:
+                raise HTTPException(503, "TV pairing credential unavailable.") from None
+            result.append({
+                key: row[key] for key in ("id", "kind", "name", "host", "port", "updated_at")
+            } | {"credential": credential})
+        return result
+
+    @app.get(
+        API + "/playback/tv-pairings/status",
+        dependencies=[Depends(writable)],
+        tags=["Playback"],
+    )
+    def playback_tv_pairing_status():
+        """Non-secret TV inventory usable by the web administration UI."""
+        return [{
+            key: row[key] for key in ("id", "kind", "name", "host", "port", "updated_at")
+        } for row in store.playback_tv_pairings()]
+
+    @app.put(API + "/playback/tv-pairings/{pairing_id}", include_in_schema=False)
+    async def upload_playback_tv_pairing(
+        pairing_id: str, request: Request, response: Response,
+        principal: Principal = Depends(authenticated),
+    ):
+        require_secure_playback_trust(request, principal)
+        private_credential_response(response)
+        try:
+            values = validate_tv_pairing_payload(await request.json())
+        except (ValueError, UnicodeError):
+            raise HTTPException(422, "Invalid TV pairing request.") from None
+        if values[0] != pairing_id:
+            raise HTTPException(422, "TV pairing identifier mismatch.")
+        saved = store.save_playback_tv_pairing(
+            values[0], values[1], values[2], values[3], values[4],
+            cloud_auth.encrypt_password(values[5]),
+        )
+        return saved
+
+    @app.delete(API + "/playback/tv-pairings/{pairing_id}", status_code=204,
+                include_in_schema=False)
+    def delete_playback_tv_pairing(
+        pairing_id: str, request: Request,
+        principal: Principal = Depends(authenticated),
+    ):
+        require_secure_playback_trust(request, principal)
+        if not store.delete_playback_tv_pairing(pairing_id):
+            raise HTTPException(404, "Unknown TV pairing.")
+
     @app.get(
         API + "/playback/cloud/apps",
         dependencies=[Depends(writable)],

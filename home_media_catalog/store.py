@@ -173,6 +173,15 @@ CREATE TABLE IF NOT EXISTS playback_cloud_credentials (
  location_id TEXT PRIMARY KEY REFERENCES playback_locations(id) ON DELETE CASCADE,
  provider TEXT NOT NULL, token_cipher TEXT NOT NULL, updated_at TEXT NOT NULL
 );
+-- Native TV protocol credentials contain private pairing keys. They are
+-- encrypted by the application before entering SQLite and excluded from
+-- catalogue backups. The opaque payload is shared only with paired admin
+-- clients over the private credential API.
+CREATE TABLE IF NOT EXISTS playback_tv_pairings (
+ id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL,
+ host TEXT NOT NULL, port INTEGER NOT NULL,
+ credential_cipher TEXT NOT NULL, updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS lists (
  id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
  revision INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
@@ -720,6 +729,7 @@ class Store:
                 "status": "content_reset",
                 "preserved": ["sources", "players", "lists", "device_tokens",
                               "playback_locations", "playback_cloud_credentials",
+                              "playback_tv_pairings",
                               "playback_oauth_apps"],
             }
         if reset:
@@ -733,7 +743,8 @@ class Store:
                 conn.execute("DELETE FROM works_title_fts")
             return {"status": "reset",
                     "preserved": ["device_tokens", "playback_locations",
-                                  "playback_cloud_credentials", "playback_oauth_apps"]}
+                                  "playback_cloud_credentials", "playback_tv_pairings",
+                                  "playback_oauth_apps"]}
         removed_sources = 0
         skipped_ambiguous = 0
         collapsed_records = 0
@@ -1086,6 +1097,39 @@ class Store:
             conn.execute(
                 "DELETE FROM playback_cloud_credentials WHERE location_id=?", (location_id,)
             )
+
+    def playback_tv_pairings(self) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id,kind,name,host,port,credential_cipher,updated_at "
+                "FROM playback_tv_pairings ORDER BY name COLLATE NOCASE,id"
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def save_playback_tv_pairing(
+        self, pairing_id: str, kind: str, name: str, host: str, port: int,
+        credential_cipher: str,
+    ) -> dict[str, Any]:
+        updated_at = now()
+        with self.connect() as conn:
+            conn.execute(
+                "INSERT INTO playback_tv_pairings"
+                "(id,kind,name,host,port,credential_cipher,updated_at) VALUES(?,?,?,?,?,?,?) "
+                "ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,name=excluded.name,"
+                "host=excluded.host,port=excluded.port,"
+                "credential_cipher=excluded.credential_cipher,updated_at=excluded.updated_at",
+                (pairing_id, kind, name, host, port, credential_cipher, updated_at),
+            )
+        return {
+            "id": pairing_id, "kind": kind, "name": name, "host": host,
+            "port": port, "updated_at": updated_at,
+        }
+
+    def delete_playback_tv_pairing(self, pairing_id: str) -> bool:
+        with self.connect() as conn:
+            return conn.execute(
+                "DELETE FROM playback_tv_pairings WHERE id=?", (pairing_id,)
+            ).rowcount == 1
 
     def device_tokens(self) -> list[dict[str, str]]:
         with self.connect() as conn:
