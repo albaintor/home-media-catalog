@@ -30,6 +30,24 @@ def pairing_payload():
     }
 
 
+def android_pairing_payload():
+    record = {
+        "privateKey": base64.b64encode(b"k" * 1024).decode(),
+        "certificate": base64.b64encode(b"c" * 512).decode(),
+        "fingerprint": base64.b64encode(bytes(range(32))).decode(),
+    }
+    return {
+        "id": "android|living-room._androidtvremote2._tcp.local.",
+        "kind": "android",
+        "name": "Android TV Living Room",
+        "host": "androidtv.local",
+        "port": 6466,
+        "credential": base64.b64encode(
+            json.dumps(record, separators=(",", ":")).encode()
+        ).decode(),
+    }
+
+
 def secure_admin(admin):
     return {**admin, "X-Forwarded-Proto": "https"}
 
@@ -96,3 +114,17 @@ def test_tv_pairing_rejects_malformed_credentials(client, admin):
             headers=admin, json=payload,
         )
         assert response.status_code == 422
+
+
+def test_android_pairing_roundtrip_without_identifier_in_path(client, admin):
+    from fastapi.testclient import TestClient
+
+    with TestClient(client.app, base_url="https://testserver") as https:
+        payload = android_pairing_payload()
+        response = https.put(
+            "/api/v1/playback/tv-pairings", headers=admin, json=payload
+        )
+        assert response.status_code == 200, response.text
+        fetched = https.get("/api/v1/playback/tv-pairings", headers=admin)
+        assert fetched.status_code == 200
+        assert fetched.json()[0] | {"updated_at": None} == payload | {"updated_at": None}

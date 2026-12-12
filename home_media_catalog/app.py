@@ -3607,7 +3607,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if (
             not isinstance(pairing_id, str) or not 1 <= len(pairing_id) <= 512
             or any(ord(char) < 32 or char in "/?#" for char in pairing_id)
-            or kind != "apple"
+            or kind not in {"apple", "android"}
             or not isinstance(name, str) or not 1 <= len(name.strip()) <= 256
             or not isinstance(host, str) or not 1 <= len(host) <= 253
             or any(char in host for char in "/@?#")
@@ -3620,11 +3620,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             record = json.loads(decoded)
         except (binascii.Error, ValueError, UnicodeError):
             raise HTTPException(422, "Invalid TV pairing credential.") from None
-        if (
-            not isinstance(record, dict) or set(record) != {"identity", "credentials"}
-            or not isinstance(record["identity"], dict)
-            or not isinstance(record["credentials"], dict)
-        ):
+        apple_record = (
+            isinstance(record, dict) and set(record) == {"identity", "credentials"}
+            and isinstance(record["identity"], dict)
+            and isinstance(record["credentials"], dict)
+        )
+        android_record = (
+            isinstance(record, dict)
+            and set(record) == {"privateKey", "certificate", "fingerprint"}
+            and all(isinstance(record[key], str) for key in record)
+        )
+        if android_record:
+            try:
+                private_key = base64.b64decode(record["privateKey"], validate=True)
+                certificate = base64.b64decode(record["certificate"], validate=True)
+                fingerprint = base64.b64decode(record["fingerprint"], validate=True)
+                android_record = (
+                    512 <= len(private_key) <= 8192
+                    and 256 <= len(certificate) <= 8192
+                    and len(fingerprint) == 32
+                )
+            except (binascii.Error, ValueError):
+                android_record = False
+        if (kind == "apple" and not apple_record) or (kind == "android" and not android_record):
             raise HTTPException(422, "Invalid TV pairing credential.")
         return pairing_id, kind, name.strip(), host, port, credential
 
@@ -3677,6 +3695,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return saved
 
+    @app.put(API + "/playback/tv-pairings", include_in_schema=False)
+    async def upload_playback_tv_pairing_without_path_identifier(
+        request: Request, response: Response,
+        principal: Principal = Depends(authenticated),
+    ):
+        """Store Bonjour identifiers without relying on URL path round-tripping."""
+        require_secure_playback_trust(request, principal)
+        private_credential_response(response)
+        try:
+            values = validate_tv_pairing_payload(await request.json())
+        except (ValueError, UnicodeError):
+            raise HTTPException(422, "Invalid TV pairing request.") from None
+        return store.save_playback_tv_pairing(
+            values[0], values[1], values[2], values[3], values[4],
+            cloud_auth.encrypt_password(values[5]),
+        )
+
     @app.delete(API + "/playback/tv-pairings/{pairing_id}", status_code=204,
                 include_in_schema=False)
     def delete_playback_tv_pairing(
@@ -3685,6 +3720,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ):
         require_secure_playback_trust(request, principal)
         if not store.delete_playback_tv_pairing(pairing_id):
+            raise HTTPException(404, "Unknown TV pairing.")
+
+    @app.delete(API + "/playback/tv-pairings", status_code=204,
+                include_in_schema=False)
+    async def delete_playback_tv_pairing_without_path_identifier(
+        request: Request, principal: Principal = Depends(authenticated),
+    ):
+        require_secure_playback_trust(request, principal)
+        try:
+            raw = await request.json()
+        except (ValueError, UnicodeError):
+            raise HTTPException(422, "Invalid TV pairing request.") from None
+        if not isinstance(raw, dict) or set(raw) != {"id"} or not isinstance(raw["id"], str):
+            raise HTTPException(422, "Invalid TV pairing request.")
+        if not store.delete_playback_tv_pairing(raw["id"]):
             raise HTTPException(404, "Unknown TV pairing.")
 
     @app.get(
