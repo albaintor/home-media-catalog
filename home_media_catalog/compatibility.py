@@ -20,7 +20,7 @@ force the app to show an update-required screen before reading the catalogue.
 # Streaming Availability key, Kodi and MariaDB passwords pushed from iOS).
 # Model 20: revisioned protocol-independent playback fallback configuration.
 # Model 21: encrypted revisioned Synology trusted-device synchronization.
-# Model 22: encrypted Apple TV protocol pairing synchronization.
+# Model 22: encrypted Apple TV and Android TV protocol pairing synchronization.
 DATA_MODEL_VERSION = 22
 
 # Contract 2 requires the bounded rich-detail batch endpoint used by iOS.
