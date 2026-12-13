@@ -2068,7 +2068,8 @@ class Store:
         return self.apply_snapshot(source_id, records, device_source=(name, source_type, enabled))
 
     def apply_snapshot(self, source_id: str, records: list[Record], *,
-                       device_source: tuple[str, str, bool] | None = None) -> dict[str, Any]:
+                       device_source: tuple[str, str, bool] | None = None,
+                       kodi_database: str | None = None) -> dict[str, Any]:
         """Atomic replacement per source; stable edition IDs across subsequent imports."""
         with self.connect() as conn:
             if device_source is not None:
@@ -2088,6 +2089,35 @@ class Store:
                 r["external_key"]: r
                 for r in conn.execute("SELECT * FROM records WHERE source_id=?", (source_id,))
             }
+            # Kodi numeric IDs and absence are authoritative only within one
+            # database. A schema upgrade/rollback or a different player's
+            # library must not replace another schema's complete inventory.
+            if source["type"] == "kodi":
+                schema_key = "kodi_source_database:" + source_id
+                saved = conn.execute("SELECT value FROM catalogue_meta WHERE key=?", (schema_key,)).fetchone()
+                previous_schemas = {
+                    str(db).lower() for row in old.values()
+                    if (db := (json.loads(row["payload"]).get("metadata") or {}).get("database"))
+                }
+                if saved:
+                    previous_schemas.add(saved[0].lower())
+                incoming_schemas = {
+                    str(db).lower() for record in records
+                    if (db := record.metadata.get("database"))
+                }
+                if kodi_database:
+                    incoming_schemas.add(kodi_database.lower())
+                if (len(previous_schemas) > 1 or len(incoming_schemas) > 1
+                        or (previous_schemas and incoming_schemas != previous_schemas)):
+                    raise ValueError(
+                        "Kodi database differs from the previously imported source; "
+                        "configure a separate source for each MyVideos database. Inventory retained."
+                    )
+                if incoming_schemas:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO catalogue_meta(key,value) VALUES(?,?)",
+                        (schema_key, next(iter(incoming_schemas))),
+                    )
             # Compare image references only for works that existed before this
             # import. A first import must not flood the artwork-change feed with
             # thousands of already-new posters.
@@ -2128,6 +2158,23 @@ class Store:
                         k in record.identifiers and v != record.identifiers[k]
                         for k, v in previous.get("identifiers", {}).items()
                     )
+                    if source["type"] == "kodi" and not changed_identity:
+                        # Without a shared provider identity, a recycled Kodi
+                        # number with a different file/title is not proof of
+                        # continuity. Prefer a new/matched work over a false merge.
+                        old_ids = previous.get("identifiers") or {}
+                        shared = any(old_ids.get(k) == v for k, v in record.identifiers.items()
+                                     if k in {"tmdb", "imdb"})
+                        old_file = (previous.get("metadata") or {}).get("file")
+                        new_file = record.metadata.get("file")
+                        if not shared:
+                            if old_file and new_file:
+                                changed_identity = old_file != new_file
+                            else:
+                                changed_identity = not bool(
+                                    self._title_keys(previous.get("title"), previous.get("original_title"))
+                                    & self._title_keys(record.title, record.original_title)
+                                )
                     if changed_identity:
                         work_id, conflict = self._match_work(
                             conn, record, exclude=work_id, source_type=source["type"]
@@ -2135,6 +2182,11 @@ class Store:
                         conflicts += conflict
                         affected.add(existing["work_id"])
                         reassigned += work_id != existing["work_id"]
+                        if source["type"] == "kodi" and work_id != existing["work_id"]:
+                            # An edition ID must not redirect an old playback
+                            # bookmark to a different work after ID recycling.
+                            conn.execute("DELETE FROM records WHERE id=?", (record_id,))
+                            record_id = str(uuid4())
                     updated += 1
                 else:
                     work_id, conflict = self._match_work(conn, record, source_type=source["type"])
@@ -5474,13 +5526,21 @@ class Store:
             rows = conn.execute(
                 "SELECT w.id AS media_id,w.kind,r.id AS edition_id,r.external_key,"
                 " json_extract(r.payload,'$.metadata.kodi_id') AS kodi_id,"
-                " json_extract(r.payload,'$.metadata.file') AS file"
+                " json_extract(r.payload,'$.metadata.file') AS file,"
+                " json_extract(r.payload,'$.metadata.database') AS database,"
+                " json_extract(r.payload,'$.identifiers') AS provider_ids,"
+                " w.parent_id,w.season,w.episode,w.title,w.year"
                 " FROM records r JOIN works w ON w.id=r.work_id"
                 " JOIN sources s ON s.id=r.source_id"
                 " WHERE r.source_id=? AND s.type='kodi' ORDER BY w.id,r.id",
                 (source_id,),
             ).fetchall()
-        return [dict(row) for row in rows]
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["identifiers"] = json.loads(item.pop("provider_ids") or "{}")
+            result.append(item)
+        return result
 
     @staticmethod
     def _timestamp(value: Any) -> datetime | None:

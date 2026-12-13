@@ -307,7 +307,10 @@ class SyncManager:
                     )
                 # A catalog-only refresh requested by iOS can read the NAS
                 # database directly, even when no Kodi instance exists.
-                prefer_sql = mariadb_available and (protected_versions or mariadb_only)
+                # A configured MariaDB source owns a particular MyVideos
+                # inventory. A reachable Kodi player may use a different
+                # schema, so its RPC snapshot cannot replace that inventory.
+                prefer_sql = mariadb_available
                 preferred_player = self.last_reachable_kodi_players.get(source["id"])
                 ordered_candidates = sorted(
                     candidates, key=lambda player: player["id"] != preferred_player
@@ -373,7 +376,9 @@ class SyncManager:
                 )
             await asyncio.to_thread(self.store.update_job_progress, job["id"], "publishing")
             publish_started = monotonic()
-            result = await asyncio.to_thread(self.store.apply_snapshot, source["id"], records)
+            result = await asyncio.to_thread(
+                self.store.apply_snapshot, source["id"], records, kodi_database=database
+            )
             result["sqlite_publish_ms"] = round((monotonic() - publish_started) * 1000)
             if scan_info is not None:
                 if "kodi_clean" not in scan_info:
