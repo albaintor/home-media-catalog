@@ -1,7 +1,8 @@
 """Lightweight Kodi identity index for paired local-first iPhones."""
-from home_media_catalog.connectors.base import Record
-
+import pytest
 from conftest import READ
+
+from home_media_catalog.connectors.base import Record
 
 
 def seed(store):
@@ -58,7 +59,6 @@ def test_versions_are_separate_sources_and_older_inventory_cannot_prune_newer(st
 
 
 def test_schema_switch_cannot_delete_or_rebind_inventory(store):
-    import pytest
     kodi = store.save_source({"name": "Kodi", "type": "kodi"})["id"]
     store.apply_snapshot(kodi, [Record("movie:1", "movie", "Alpha",
                          identifiers={"tmdb": "11"}, metadata={"database": "MyVideos135"})],
