@@ -69,3 +69,19 @@ def test_schema_switch_cannot_delete_or_rebind_inventory(store):
     with pytest.raises(ValueError, match="Kodi database differs"):
         store.apply_snapshot(kodi, [], kodi_database="MyVideos131")
     assert store.kodi_source_identities(kodi) == before
+
+
+def test_episode_coordinates_survive_kodi_version_changes(store):
+    older = store.save_source({"name": "Old Kodi", "type": "kodi"})["id"]
+    newer = store.save_source({"name": "New Kodi", "type": "kodi"})["id"]
+    store.apply_snapshot(newer, [
+        Record("tvshow:100", "tvshow", "Series", identifiers={"tmdb": "111"}),
+        Record("episode:200", "episode", "First", parent_key="tvshow:100", season=1, episode=1),
+        Record("episode:201", "episode", "Second", parent_key="tvshow:100", season=1, episode=2),
+    ], kodi_database="MyVideos135")
+    original = {x["title"]: x["id"] for x in store.media(kind="episode")["items"]}
+    store.apply_snapshot(older, [
+        Record("tvshow:1", "tvshow", "Series", identifiers={"tmdb": "111"}),
+        Record("episode:2", "episode", "First", parent_key="tvshow:1", season=1, episode=1),
+    ], kodi_database="MyVideos131")
+    assert {x["title"]: x["id"] for x in store.media(kind="episode")["items"]} == original

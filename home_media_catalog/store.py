@@ -2148,6 +2148,15 @@ class Store:
                     raise ValueError("The source snapshot contains duplicate identifiers.")
                 seen.add(record.external_key)
                 payload = asdict(record)
+                if kodi_database and source["type"] == "kodi":
+                    payload["metadata"]["database"] = kodi_database
+                parent_id = resolved.get(record.parent_key) if record.parent_key else None
+                if record.parent_key and not parent_id:
+                    parent = conn.execute(
+                        "SELECT work_id FROM records WHERE source_id=? AND external_key=?",
+                        (source_id, record.parent_key),
+                    ).fetchone()
+                    parent_id = parent[0] if parent else None
                 existing = old.get(record.external_key)
                 if existing:
                     work_id, record_id = existing["work_id"], existing["id"]
@@ -2167,7 +2176,16 @@ class Store:
                                      if k in {"tmdb", "imdb"})
                         old_file = (previous.get("metadata") or {}).get("file")
                         new_file = record.metadata.get("file")
-                        if not shared:
+                        if record.kind == "episode" and parent_id and previous.get("parent_id"):
+                            # Episode numbers belong to a canonical series, not
+                            # to a MyVideos numeric row.
+                            same_episode = (
+                                previous["parent_id"] == parent_id
+                                and previous.get("season") == record.season
+                                and previous.get("episode") == record.episode
+                            )
+                            changed_identity = not same_episode and not shared
+                        elif not shared:
                             if old_file and new_file:
                                 changed_identity = old_file != new_file
                             else:
@@ -2177,7 +2195,8 @@ class Store:
                                 )
                     if changed_identity:
                         work_id, conflict = self._match_work(
-                            conn, record, exclude=work_id, source_type=source["type"]
+                            conn, record, exclude=work_id, source_type=source["type"],
+                            parent_id=parent_id,
                         )
                         conflicts += conflict
                         affected.add(existing["work_id"])
@@ -2189,7 +2208,9 @@ class Store:
                             record_id = str(uuid4())
                     updated += 1
                 else:
-                    work_id, conflict = self._match_work(conn, record, source_type=source["type"])
+                    work_id, conflict = self._match_work(
+                        conn, record, source_type=source["type"], parent_id=parent_id
+                    )
                     record_id = str(uuid4())
                     conflicts += conflict
                     inserted += 1
@@ -2203,13 +2224,7 @@ class Store:
                         personal_candidates.add(work_id)
                 resolved[record.external_key] = work_id
                 if record.parent_key:
-                    payload["parent_id"] = resolved.get(record.parent_key)
-                    if not payload["parent_id"]:
-                        parent = conn.execute(
-                            "SELECT work_id FROM records WHERE source_id=? AND external_key=?",
-                            (source_id, record.parent_key),
-                        ).fetchone()
-                        payload["parent_id"] = parent[0] if parent else None
+                    payload["parent_id"] = parent_id
                 encoded = encode(payload)
                 if existing and existing["work_id"] == work_id and existing["payload"] == encoded:
                     unchanged += 1
@@ -2370,6 +2385,7 @@ class Store:
         exclude: str | None = None,
         source_type: str | None = None,
         preferred_id: str | None = None,
+        parent_id: str | None = None,
     ) -> tuple[str, int]:
         candidates = set()
         for namespace, value in record.identifiers.items():
@@ -2386,6 +2402,20 @@ class Store:
             candidate = next(iter(candidates))
             if cls._ids_compatible(new_ids, cls._work_ids(conn, candidate)):
                 return candidate, 0
+
+        # No episode-level provider ID? A uniquely resolved parent and
+        # coordinates are a strong fallback across independent Kodi sources.
+        if (not candidates and source_type == "kodi" and record.kind == "episode"
+                and parent_id and record.season is not None and record.episode is not None):
+            matches = [
+                row["id"] for row in conn.execute(
+                    "SELECT id FROM works WHERE kind='episode' AND parent_id=? AND season=? AND episode=?",
+                    (parent_id, record.season, record.episode),
+                )
+                if row["id"] != exclude and cls._ids_compatible(new_ids, cls._work_ids(conn, row["id"]))
+            ]
+            if len(matches) == 1:
+                return matches[0], 0
 
         # Existing works from ALL sources (Kodi, CLZ, My Movies, Filmotech,
         # manual additions) can gain another edition without a second poster.
