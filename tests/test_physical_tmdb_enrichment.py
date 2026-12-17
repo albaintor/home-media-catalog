@@ -13,6 +13,8 @@ def _payload():
                     "role": "Lead", "photos": ["https://image.tmdb.org/t/p/w185/test.jpg"]}],
         "trailers": ["https://www.youtube.com/watch?v=abcdefghijk"],
         "tmdb_id": "4400",
+        # enrich_tmdb always records TMDB genres, even an empty answer.
+        "tmdb_genres": [],
     }
 
 
