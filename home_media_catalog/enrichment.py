@@ -179,6 +179,14 @@ def tmdb_origin_countries(data: dict) -> list[str]:
     )
 
 
+def tmdb_genres(data: dict) -> list[str]:
+    """Localized TMDB genre names, used when no catalogue source has any."""
+    return list(dict.fromkeys(
+        row["name"].strip()[:100] for row in (data.get("genres") or [])[:30]
+        if isinstance(row, dict) and isinstance(row.get("name"), str) and row["name"].strip()
+    ))
+
+
 def tmdb_rating(value) -> float | None:
     """TMDB public vote average on a 0-10 scale; zero means no votes yet."""
     if isinstance(value, bool) or not isinstance(value, int | float):
@@ -274,6 +282,7 @@ async def enrich_tmdb(detail: dict, token: str) -> dict:
                 **({"external_ids_checked": True} if isinstance(external, dict) else {}),
                 "tmdb_id": tmdb_id,
                 "origin_countries": tmdb_origin_countries(data),
+                "tmdb_genres": tmdb_genres(data),
                 **({"tmdb_popularity": popularity} if isinstance((popularity := data.get("popularity")), (int, float)) and not isinstance(popularity, bool) and math.isfinite(popularity) and popularity >= 0 else {}),
                 **({"tmdb_rating": rating} if (rating := tmdb_rating(data.get("vote_average"))) is not None else {}),
                 **({"poster": poster} if (poster := tmdb_poster_reference(data.get("poster_path"))) else {}),

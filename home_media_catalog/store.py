@@ -1357,6 +1357,7 @@ class Store:
                     year=data.get("year"),
                     plot=data.get("plot"),
                     rating=data.get("rating"),
+                    genres=list(dict.fromkeys(data.get("genres") or [])),
                     formats=merge_disc_formats([], data.get("format", ""), data.get("technical_formats") or []),
                     date_added=now(),
                     poster=poster,
@@ -2846,6 +2847,15 @@ class Store:
         genres = sorted({v for p, _ in entries for v in p.get("genres", [])}, key=fold)
         if "genres" in overrides:
             genres = overrides["genres"] or []
+        elif not genres:
+            # Streaming references and physical editions carry no genre: fall
+            # back to the TMDB genres kept by server or device enrichment.
+            cached = conn.execute(
+                "SELECT payload FROM enrichment WHERE work_id=?", (work_id,)
+            ).fetchone()
+            tmdb_genres = json.loads(cached[0]).get("tmdb_genres") if cached else None
+            if isinstance(tmdb_genres, list):
+                genres = sorted({g for g in tmdb_genres if isinstance(g, str) and g}, key=fold)
         fmts = sorted(
             {
                 canonical_source_format(v, source_type)
@@ -5506,7 +5516,7 @@ class Store:
         """
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT DISTINCT w.id,e.payload,"
+                "SELECT DISTINCT w.id,e.payload,w.genres,"
                 "EXISTS(SELECT 1 FROM records ir WHERE ir.work_id=w.id AND ir.source_id='internal') AS internal,"
                 "EXISTS(SELECT 1 FROM identifiers i WHERE i.work_id=w.id AND i.namespace='imdb') AS has_imdb "
                 "FROM works w "
@@ -5525,6 +5535,10 @@ class Store:
                 field in json.loads(row["payload"]) for field in ("people", "trailers")
             ) or (row["internal"] and not row["has_imdb"] and
                   not json.loads(row["payload"]).get("external_ids_checked"))
+            # Enriched before TMDB genres were kept, and no source has any:
+            # one more pass (an empty TMDB answer is recorded as []).
+            or (not json.loads(row["genres"] or "[]")
+                and "tmdb_genres" not in json.loads(row["payload"]))
         ]
 
     def tmdb_enrichment_revisions(self) -> list[dict[str, str]]:
@@ -5719,6 +5733,13 @@ class Store:
                         and all(isinstance(c, str) and re.fullmatch(r"[A-Z]{2}", c) for c in countries)
                         and "origin_countries" not in payload):
                     payload["origin_countries"] = list(dict.fromkeys(countries))
+                # An empty list records that TMDB has no genre for this work.
+                genres = item.get("tmdb_genres")
+                if (isinstance(genres, list) and len(genres) <= 30
+                        and all(isinstance(g, str) and 0 < len(g.strip()) <= 100 for g in genres)
+                        and not payload.get("tmdb_genres")
+                        and (genres or "tmdb_genres" not in payload)):
+                    payload["tmdb_genres"] = list(dict.fromkeys(g.strip() for g in genres))
                 incoming_popularity = self._tmdb_popularity(item.get("tmdb_popularity"))
                 if incoming_popularity is not None:
                     payload["tmdb_popularity"] = incoming_popularity

@@ -17,6 +17,7 @@ def _device_item(media_id, **changes):
         }],
         "trailers": ["https://www.youtube.com/watch?v=abcdefghijk"],
         "poster": "https://image.tmdb.org/t/p/w500/test.jpg",
+        "tmdb_genres": ["Drame"],
         **changes,
     }
 

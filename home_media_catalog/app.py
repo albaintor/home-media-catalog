@@ -530,6 +530,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "catalogue_popularity",
                 "client_work_ids",
                 "kodi_source_identities",
+                "internal_genres",
             ],
         }
 

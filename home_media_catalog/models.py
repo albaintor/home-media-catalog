@@ -1,9 +1,9 @@
 """Typed public API contract; secrets are never included in response models."""
 
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator
 
 
 class Kind(StrEnum):
@@ -186,6 +186,8 @@ class InternalMediaInput(StrictModel):
     backdrop_path: str | None = Field(default=None, pattern=r"^/[A-Za-z0-9_.-]{1,150}$")
     streaming_services: list[Literal["netflix", "disney_plus", "prime_video", "apple_tv_plus", "hbo_max", "paramount_plus", "crunchyroll", "rakuten_viki", "mubi"]] = Field(default_factory=list, max_length=9)
     streaming_reference: bool = False
+    # TMDB genres of a Streaming reference; an internal edition has no other source.
+    genres: list[Annotated[str, StringConstraints(min_length=1, max_length=100)]] = Field(default_factory=list, max_length=30)
     physical_season: int | None = Field(default=None, ge=0, le=10000)
     physical_title: str | None = Field(default=None, max_length=300)
     physical_episode_count: int | None = Field(default=None, ge=0, le=10000)
