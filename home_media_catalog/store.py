@@ -1484,7 +1484,7 @@ class Store:
         """
         if not 0 < tmdb_id < 1_000_000_000 or len(episodes) > 1500:
             raise ValueError("Invalid TMDB series or episode count")
-        imported = 0
+        imported = updated = 0
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             parent = conn.execute(
@@ -1517,15 +1517,21 @@ class Store:
                         or not isinstance(number, int) or isinstance(number, bool)
                         or not 0 <= season <= 10000 or not 1 <= number <= 10000):
                     continue
+                external_key = f"streaming-tv-{tmdb_id}-s{season}-e{number}"
+                existing = conn.execute(
+                    "SELECT id,work_id,payload FROM records "
+                    "WHERE source_id='internal' AND external_key=?",
+                    (external_key,),
+                ).fetchone()
+                if existing:
+                    # TMDB titles and synopses are often published after the
+                    # first import: refresh this reference-only record.
+                    if self._refresh_streaming_episode_record(conn, existing, entry):
+                        updated += 1
+                    continue
                 if (season, number) in occupied:
                     continue
                 title = str(entry.get("title") or f"Episode {number}")[:300]
-                external_key = f"streaming-tv-{tmdb_id}-s{season}-e{number}"
-                if conn.execute(
-                    "SELECT 1 FROM records WHERE source_id='internal' AND external_key=?",
-                    (external_key,),
-                ).fetchone():
-                    continue
                 work_id = self.streaming_episode_work_id(parent_id, tmdb_id, season, number)
                 conn.execute("INSERT OR IGNORE INTO works(id,kind) VALUES(?, 'episode')", (work_id,))
                 released = str(entry.get("air_date") or "")
@@ -1553,7 +1559,38 @@ class Store:
                 self._touch(conn, [work_id], propagate=False)
                 occupied.add((season, number))
                 imported += 1
-        return {"added": imported, "total": len(episodes)}
+        return {"added": imported, "updated": updated, "total": len(episodes)}
+
+    # TMDB names untranslated episodes "Episode N" / "Épisode N" (or nothing).
+    _PLACEHOLDER_EPISODE_TITLE = re.compile(r"^[ÉEée]pisode\s*\d+$", re.IGNORECASE)
+
+    def _refresh_streaming_episode_record(
+        self, conn: sqlite3.Connection, existing: sqlite3.Row, entry: dict[str, Any],
+    ) -> bool:
+        """Update the title/plot of a Streaming reference episode.
+
+        Only real titles replace the stored one: a placeholder never
+        overwrites a known title. Watch state lives on the work and is kept.
+        """
+        payload = json.loads(existing["payload"])
+        changed = False
+        title = str(entry.get("title") or "").strip()[:300]
+        if (title and not self._PLACEHOLDER_EPISODE_TITLE.match(title)
+                and title != payload.get("title")):
+            payload["title"] = title
+            changed = True
+        plot = str(entry.get("overview") or "").strip()[:5000]
+        if plot and plot != payload.get("plot"):
+            payload["plot"] = plot
+            changed = True
+        if not changed:
+            return False
+        conn.execute(
+            "UPDATE records SET payload=? WHERE id=?", (encode(payload), existing["id"]),
+        )
+        self._rebuild(conn, existing["work_id"])
+        self._touch(conn, [existing["work_id"]], propagate=False)
+        return True
 
     @staticmethod
     def _editor_payload(conn: sqlite3.Connection, work_id: str) -> dict[str, Any]:

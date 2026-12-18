@@ -609,6 +609,33 @@ def test_streaming_reference_episodes_have_watch_tracking_without_files(tmp_path
     assert store.seasons(series_id)[0]["watched_count"] == 1
 
 
+def test_streaming_reference_episode_titles_are_refreshed(tmp_path):
+    store = Store(tmp_path / "episode-titles.sqlite")
+    store.initialize()
+    series_id = store.save_internal_media(InternalMediaInput(
+        id="c100aaaa-1234-4234-9234-330033003300",
+        kind="tvshow", title="Series with late titles",
+        tmdb_id="77777", format="",
+    ).model_dump())["id"]
+    first = [{"season": 2, "episode": 9, "tmdb_id": 77009,
+              "title": "", "overview": "", "air_date": "2026-12-17"}]
+    assert store.import_streaming_episodes(series_id, 77777, first)["added"] == 1
+    episode = store.media(kind="episode", parent_id=series_id, limit=5)["items"][0]
+    assert episode["title"] == "Episode 9"
+    store.set_episode_watch_status(series_id, True, season=2, up_to_episode=9)
+
+    # A later placeholder never replaces anything; a real title does.
+    placeholder = [dict(first[0], title="Épisode 9")]
+    assert store.import_streaming_episodes(series_id, 77777, placeholder)["updated"] == 0
+    translated = [dict(first[0], title="Mon nouveau titre", overview="Résumé")]
+    result = store.import_streaming_episodes(series_id, 77777, translated)
+    assert result == {"added": 0, "updated": 1, "total": 1}
+    episode = store.media(kind="episode", parent_id=series_id, limit=5)["items"][0]
+    assert episode["title"] == "Mon nouveau titre"
+    assert episode["watch_status"] == "watched"
+    assert store.import_streaming_episodes(series_id, 77777, translated)["updated"] == 0
+
+
 def test_legacy_streaming_state_recovers_service_after_catalogue_merge(tmp_path):
     store = Store(tmp_path / "streaming-migration.sqlite")
     store.initialize()
