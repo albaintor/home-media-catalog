@@ -1575,8 +1575,13 @@ class Store:
         payload = json.loads(existing["payload"])
         changed = False
         title = str(entry.get("title") or "").strip()[:300]
+        stored = str(payload.get("title") or "")
+        # A temporary English fallback (no French title on TMDB yet) only
+        # replaces a placeholder, never a known localized title.
+        fallback_allowed = (entry.get("title_language") != "en"
+                            or self._PLACEHOLDER_EPISODE_TITLE.match(stored) is not None)
         if (title and not self._PLACEHOLDER_EPISODE_TITLE.match(title)
-                and title != payload.get("title")):
+                and fallback_allowed and title != stored):
             payload["title"] = title
             changed = True
         plot = str(entry.get("overview") or "").strip()[:5000]

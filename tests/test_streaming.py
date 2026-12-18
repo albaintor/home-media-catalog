@@ -634,6 +634,11 @@ def test_streaming_reference_episode_titles_are_refreshed(tmp_path):
     assert episode["title"] == "Mon nouveau titre"
     assert episode["watch_status"] == "watched"
     assert store.import_streaming_episodes(series_id, 77777, translated)["updated"] == 0
+    # An English fallback never replaces the known French title.
+    english = [dict(first[0], title="My new title", overview="", title_language="en")]
+    assert store.import_streaming_episodes(series_id, 77777, english)["updated"] == 0
+    assert store.media(kind="episode", parent_id=series_id, limit=5)["items"][0]["title"] \
+        == "Mon nouveau titre"
 
 
 def test_legacy_streaming_state_recovers_service_after_catalogue_merge(tmp_path):
