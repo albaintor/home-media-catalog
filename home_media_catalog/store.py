@@ -2133,9 +2133,15 @@ class Store:
                 for r in conn.execute("SELECT * FROM records WHERE source_id=?", (source_id,))
             }
             # Kodi numeric IDs and absence are authoritative only within one
-            # database. A schema upgrade/rollback or a different player's
-            # library must not replace another schema's complete inventory.
+            # database. When instances of the same source expose different
+            # MyVideos schemas, the newest schema wins: its snapshot replaces
+            # the inventory, while snapshots from an older schema are ignored
+            # so they can never prune or rebind the newer inventory.
             if source["type"] == "kodi":
+                def schema_version(name: str) -> int:
+                    match = re.fullmatch(r"myvideos(\d+)", name)
+                    return int(match.group(1)) if match else -1
+
                 schema_key = "kodi_source_database:" + source_id
                 saved = conn.execute("SELECT value FROM catalogue_meta WHERE key=?", (schema_key,)).fetchone()
                 previous_schemas = {
@@ -2149,17 +2155,28 @@ class Store:
                     if (db := record.metadata.get("database"))
                 }
                 if kodi_database:
-                    incoming_schemas.add(kodi_database.lower())
-                if (len(previous_schemas) > 1 or len(incoming_schemas) > 1
-                        or (previous_schemas and incoming_schemas != previous_schemas)):
-                    raise ValueError(
-                        "Kodi database differs from the previously imported source; "
-                        "configure a separate source for each MyVideos database. Inventory retained."
-                    )
+                    incoming_schemas = {kodi_database.lower()}
                 if incoming_schemas:
+                    incoming = max(incoming_schemas, key=lambda db: (schema_version(db), db))
+                    if len(incoming_schemas) > 1:
+                        # A mixed snapshot keeps only the newest schema's records.
+                        records = [
+                            record for record in records
+                            if str(record.metadata.get("database") or incoming).lower() == incoming
+                        ]
+                    newest_previous = max(
+                        (schema_version(db) for db in previous_schemas), default=-1
+                    )
+                    if schema_version(incoming) < newest_previous:
+                        return {
+                            "imported": 0,
+                            "ignored_older_database": incoming,
+                            "source_records_before": len(old),
+                            "source_records_after": len(old),
+                        }
                     conn.execute(
                         "INSERT OR REPLACE INTO catalogue_meta(key,value) VALUES(?,?)",
-                        (schema_key, next(iter(incoming_schemas))),
+                        (schema_key, incoming),
                     )
             # Compare image references only for works that existed before this
             # import. A first import must not flood the artwork-change feed with

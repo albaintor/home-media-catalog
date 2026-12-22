@@ -58,7 +58,7 @@ def test_versions_are_separate_sources_and_older_inventory_cannot_prune_newer(st
     assert {x["title"]: x["id"] for x in store.media(kind="movie")["items"]} == original
 
 
-def test_schema_switch_cannot_delete_or_rebind_inventory(store):
+def test_older_schema_snapshot_is_ignored(store):
     kodi = store.save_source({"name": "Kodi", "type": "kodi"})["id"]
     store.apply_snapshot(kodi, [Record("movie:1", "movie", "Alpha",
                          identifiers={"tmdb": "11"}, metadata={"database": "MyVideos135"})],
@@ -66,9 +66,37 @@ def test_schema_switch_cannot_delete_or_rebind_inventory(store):
     before = store.kodi_source_identities(kodi)
     assert before[0]["identifiers"] == {"tmdb": "11"}
     assert before[0]["database"] == "MyVideos135"
-    with pytest.raises(ValueError, match="Kodi database differs"):
-        store.apply_snapshot(kodi, [], kodi_database="MyVideos131")
+    result = store.apply_snapshot(kodi, [], kodi_database="MyVideos131")
+    assert result["ignored_older_database"] == "myvideos131"
     assert store.kodi_source_identities(kodi) == before
+
+
+def test_newer_schema_snapshot_replaces_inventory(store):
+    kodi = store.save_source({"name": "Kodi", "type": "kodi"})["id"]
+    store.apply_snapshot(kodi, [Record("movie:1", "movie", "Alpha",
+                         identifiers={"tmdb": "11"}, metadata={"database": "MyVideos131"})],
+                         kodi_database="MyVideos131")
+    original = {x["title"]: x["id"] for x in store.media(kind="movie")["items"]}
+    store.apply_snapshot(kodi, [Record("movie:7", "movie", "Alpha", identifiers={"tmdb": "11"})],
+                         kodi_database="MyVideos135")
+    after = store.kodi_source_identities(kodi)
+    assert [(item["external_key"], item["database"]) for item in after] == [("movie:7", "MyVideos135")]
+    assert {x["title"]: x["id"] for x in store.media(kind="movie")["items"]} == original
+    # Later imports from the old schema no longer conflict; they are ignored.
+    assert "ignored_older_database" in store.apply_snapshot(kodi, [], kodi_database="MyVideos131")
+    assert store.kodi_source_identities(kodi) == after
+
+
+def test_mixed_previous_schemas_no_longer_block_sync(store):
+    kodi = store.save_source({"name": "Kodi", "type": "kodi"})["id"]
+    store.apply_snapshot(kodi, [
+        Record("movie:1", "movie", "Alpha", metadata={"database": "MyVideos131"}),
+        Record("movie:2", "movie", "Bravo", metadata={"database": "MyVideos135"}),
+    ])
+    result = store.apply_snapshot(kodi, [Record("movie:2", "movie", "Bravo")],
+                                  kodi_database="MyVideos135")
+    assert "ignored_older_database" not in result
+    assert [item["external_key"] for item in store.kodi_source_identities(kodi)] == ["movie:2"]
 
 
 def test_episode_coordinates_survive_kodi_version_changes(store):
