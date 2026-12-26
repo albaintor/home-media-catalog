@@ -66,6 +66,17 @@ def test_sql_fallback_updates_confirmed_id_and_commits():
     conn.rollback.assert_not_called()
 
 
+def test_sql_fallback_accepts_different_display_title_when_identity_matches():
+    source, detail, editions, conn, _cursor = sql_fixture(
+        title="Rogue One: A Star Wars Story"
+    )
+    detail["title"] = "Rogue One - A Star Wars Story"
+    with patch("home_media_catalog.kodi_mariadb_write.pymysql.connect", return_value=conn):
+        write_kodi_mariadb(source, detail, editions, {"watched": True})
+    conn.commit.assert_called_once()
+    conn.rollback.assert_not_called()
+
+
 def test_sql_fallback_wrong_identity_aborts_without_mutation():
     source, detail, editions, conn, cursor = sql_fixture(remote_id="different")
     with patch("home_media_catalog.kodi_mariadb_write.pymysql.connect", return_value=conn):

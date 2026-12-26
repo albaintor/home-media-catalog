@@ -12,7 +12,6 @@ from contextlib import closing
 import pymysql
 
 from .connectors.base import ConnectorError
-from .utils import fold
 
 TABLES = {
     "movie": ("movie", "idMovie"),
@@ -104,10 +103,6 @@ def write_kodi_mariadb(source: dict, detail: dict, editions: list[dict], changes
                         if row is None:
                             raise ConnectorError(
                                 "Un identifiant Kodi n'existe plus : resynchronisez la source."
-                            )
-                        if fold(str(row["c00"] or "")) != fold(str(detail["title"] or "")):
-                            raise ConnectorError(
-                                "Titre du média différent dans MariaDB : écriture refusée."
                             )
                         local_ids = edition.get("identifiers") or {}
                         cursor.execute(
