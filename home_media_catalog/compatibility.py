@@ -21,7 +21,9 @@ force the app to show an update-required screen before reading the catalogue.
 # Model 20: revisioned protocol-independent playback fallback configuration.
 # Model 21: encrypted revisioned Synology trusted-device synchronization.
 # Model 22: encrypted Apple TV and Android TV protocol pairing synchronization.
-DATA_MODEL_VERSION = 22
+# Model 23: iOS personal-state journal replay is replication-only; the server
+# must not duplicate the device-owned Kodi/MariaDB writeback.
+DATA_MODEL_VERSION = 23
 
 # Contract 2 requires the bounded rich-detail batch endpoint used by iOS.
 # Keep contract 1 available for older installed app versions.
