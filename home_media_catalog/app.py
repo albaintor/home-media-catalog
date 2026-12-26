@@ -2356,7 +2356,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         dependencies=[Depends(writable)],
     )
     async def edit_episode_watches(
-        media_id: str, data: EpisodeWatchInput, background_tasks: BackgroundTasks
+        media_id: str, data: EpisodeWatchInput, background_tasks: BackgroundTasks,
+        request: Request,
     ):
         """Mark a season, all episodes, or those through an inclusive cutoff."""
         if data.up_to_episode is not None and data.season is None:
@@ -2371,9 +2372,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             if result is None:
                 raise HTTPException(404, "Unknown TV show.")
-            # Persist retryable per-episode upstream writes before acknowledging.
+            state_replication = request.headers.get("x-hmc-state-replication") == "1"
+            # A local-first iOS client already owns Kodi/MariaDB propagation.
+            # Its NAS replay mirrors state only and must not schedule a second write.
             source_cache = {}
-            for episode_id in result["ids"]:
+            for episode_id in [] if state_replication else result["ids"]:
                 detail = await asyncio.to_thread(store.detail, episode_id)
                 sources = []
                 for source_id in {e["source_id"] for e in detail["editions"]}:
@@ -2386,7 +2389,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await asyncio.to_thread(
                     store.stage_writebacks, episode_id, detail, {"watched": data.watched}, sources
                 )
-            if result["ids"]:
+            if result["ids"] and not state_replication:
                 background_tasks.add_task(
                     finish_episode_watch_writebacks, result["ids"], data.watched
                 )
@@ -2567,7 +2570,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tags=["Personal"],
         dependencies=[Depends(writable)],
     )
-    async def edit_personal(media_id: str, data: PersonalInput):
+    async def edit_personal(media_id: str, data: PersonalInput, request: Request):
         # Serialize edits so two concurrent PATCH requests cannot reach Kodi out
         # of order. The user's local value remains saved if Kodi is offline;
         # the response explicitly reports each upstream outcome.
@@ -2617,6 +2620,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if "user_rating" in changes:
                     # Personal ratings are embedded; watch-state-only edits are not.
                     pass  # No vector index in single-model mode.
+            state_replication = request.headers.get("x-hmc-state-replication") == "1"
+            if state_replication:
+                updated = await asyncio.to_thread(store.detail, media_id)
+                updated["writeback"] = []
+                updated["writeback_state"] = await asyncio.to_thread(
+                    store.writeback_state, media_id
+                )
+                return updated
             relevant_source_ids = {edition["source_id"] for edition in detail["editions"]}
             sources = [
                 await asyncio.to_thread(store.source, source_id, private=True)

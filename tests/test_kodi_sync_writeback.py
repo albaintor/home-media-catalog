@@ -140,6 +140,20 @@ def test_explicitly_enabled_mariadb_fallback_handles_kodi_write_rejection(client
     assert client.get("/api/v1/writebacks/status", headers=admin).json()["pending_count"] == 0
 
 
+def test_ios_state_replication_does_not_trigger_server_writeback(client, admin):
+    _sid, mid = kodi_fixture(client, admin)
+    headers = {**admin, "X-HMC-State-Replication": "1"}
+    with patch("home_media_catalog.app.propagate_personal", new_callable=AsyncMock) as propagate:
+        response = client.patch(
+            f"/api/v1/media/{mid}/personal", json={"watched": True}, headers=headers
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["personal"]["watched"] is True
+    assert response.json()["writeback"] == []
+    propagate.assert_not_awaited()
+    assert client.get("/api/v1/writebacks/status", headers=admin).json()["pending_count"] == 0
+
+
 def test_server_allows_automatic_myvideos_with_enabled_writeback(client, admin):
     response = client.post(
         "/api/v1/sources",
