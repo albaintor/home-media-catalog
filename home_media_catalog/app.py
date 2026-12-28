@@ -531,6 +531,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "client_work_ids",
                 "kodi_source_identities",
                 "internal_genres",
+                # 3D side-by-side/top-and-bottom resolution is per eye.
+                "kodi_stereoscopic_resolution",
             ],
         }
 

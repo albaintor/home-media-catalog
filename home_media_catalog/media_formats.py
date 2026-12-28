@@ -51,6 +51,23 @@ THREE_D_FILENAME = re.compile(
 )
 
 
+def stereoscopic_eye_size(width: int, height: int, stereo: str) -> tuple[int, int]:
+    """Resolution of one eye in a stereoscopic frame.
+
+    A full side-by-side frame (3840x1080) is twice as wide as a normal picture
+    and a full top-and-bottom frame (1920x2160) twice as tall. Half-resolution
+    layouts keep a normal aspect: their frame size is the displayed picture.
+    """
+    if width <= 0 or height <= 0:
+        return width, height
+    mode, aspect = stereo.strip().casefold(), width / height
+    if mode in {"left_right", "right_left"} and aspect > 2.5:
+        return width // 2, height
+    if mode in {"top_bottom", "bottom_top"} and aspect < 1.2:
+        return width, height // 2
+    return width, height
+
+
 def technical_formats(labels: list[str]) -> list[str]:
     found = set()
     for label in labels:
@@ -96,29 +113,30 @@ def stream_metadata(rows: list[dict], filename: str | None = None) -> dict:
                 int(number(row.get("ivideowidth"))),
                 int(number(row.get("ivideoheight"))),
             )
+            stereo = str(row.get("strstereomode") or "")
+            # Kodi's stereo mode can be incorrectly set on a regular 2D file.
+            # Corroborate with an explicit 3D indicator in the file name.
+            stereo_3d = stereo.strip().casefold() in STEREOSCOPIC_LAYOUTS and bool(
+                THREE_D_FILENAME.search((filename or "").replace("\\", "/").rsplit("/", 1)[-1])
+            )
+            confirmed_3d = confirmed_3d or stereo_3d
+            eye_width, eye_height = stereoscopic_eye_size(width, height, stereo) if stereo_3d else (width, height)
             resolution = (
                 "8K"
-                if width >= 7000 or height >= 4000
+                if eye_width >= 7000 or eye_height >= 4000
                 else "4K"
-                if width >= 3000 or height >= 2000
+                if eye_width >= 3000 or eye_height >= 2000
                 else "1080p"
-                if width >= 1800 or height >= 1000
+                if eye_width >= 1800 or eye_height >= 1000
                 else "720p"
-                if width >= 1200 or height >= 700
+                if eye_width >= 1200 or eye_height >= 700
                 else None
             )
             if resolution:
                 resolutions.add(resolution)
-            stereo = str(row.get("strstereomode") or "")
             hdr = str(row.get("strhdrtype") or "")
             detail = str(row.get("strhdrdetail") or "")
             labels.extend([hdr, detail])
-            # Kodi's stereo mode can be incorrectly set on a regular 2D file.
-            # Corroborate with an explicit 3D indicator in the file name.
-            if stereo.strip().casefold() in STEREOSCOPIC_LAYOUTS and THREE_D_FILENAME.search(
-                (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
-            ):
-                confirmed_3d = True
             video.append(
                 {
                     "codec": row.get("strvideocodec"),

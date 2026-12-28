@@ -218,3 +218,22 @@ def test_kodi_portraits_directors_writers_and_youtube_trailer():
     )
     assert record.metadata["trailers"] == ["https://www.youtube.com/watch?v=C6PbWhWGUrY"]
     db.close()
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "stereo", "filename", "expected"),
+    [
+        # Full side-by-side: two 1920x1080 views in one 3840x1080 frame.
+        (3840, 1080, "left_right", "/3D/Ant-Man - 3D SBS 60fps.mkv", ["1080p", "3D"]),
+        # Full top-and-bottom: two 1920x1080 views in one 1920x2160 frame.
+        (1920, 2160, "top_bottom", "/3D/Movie.3D.TAB.mkv", ["1080p", "3D"]),
+        # Half-resolution layouts already have the displayed picture size.
+        (1920, 1080, "left_right", "/3D/Movie.3D.HSBS.mkv", ["1080p", "3D"]),
+        # Unconfirmed stereo mode on a genuine 4K file keeps its resolution.
+        (3840, 2160, "left_right", "/Movies/Movie.mkv", ["4K"]),
+        (3840, 1600, "left_right", "/Movies/Movie.mkv", ["4K"]),
+    ],
+)
+def test_stereoscopic_resolution_is_per_eye(width, height, stereo, filename, expected):
+    rows = [{"iStreamType": 0, "iVideoWidth": width, "iVideoHeight": height, "strStereoMode": stereo}]
+    assert stream_metadata(rows, filename=filename)["formats"] == expected
