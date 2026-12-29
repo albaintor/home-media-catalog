@@ -1631,6 +1631,19 @@ class Store:
                 elif isinstance(value, str):
                     value = value.strip()
                 overrides[key] = value
+            date_modified = None
+            for key in ("date_added", "date_modified"):
+                if changes.get(key) is None:
+                    continue
+                try:
+                    parsed = datetime.fromisoformat(str(changes[key]).replace("Z", "+00:00"))
+                except ValueError as exc:
+                    raise ValueError("Invalid date.") from exc
+                value = (parsed.astimezone(UTC) if parsed.tzinfo else parsed).isoformat(timespec="seconds")
+                if key == "date_added":
+                    overrides["date_added"] = value
+                else:
+                    date_modified = value
             payload["metadata_overrides"] = overrides
             if "custom_title" in changes:
                 payload["custom_title"] = (changes["custom_title"] or "").strip() or None
@@ -1671,6 +1684,10 @@ class Store:
                              (work_id, now()))
             self._save_editor_payload(conn, work_id, payload)
             self._rebuild(conn, work_id)
+            if date_modified:
+                # An explicit date replaces the stamp, unlike _touch which
+                # never moves it backwards.
+                conn.execute("UPDATE works SET date_modified=? WHERE id=?", (date_modified, work_id))
 
     def set_edition_hdr(self, work_id: str, edition_id: str, formats: list[str] | None) -> None:
         with self.connect() as conn:
@@ -3050,7 +3067,7 @@ class Store:
                 enriched.get("tmdb_rating_refreshed_at") or values["rating"] is None
             ):
                 values["rating"] = tmdb_rating
-        for field in ("original_title", "year", "runtime_minutes", "plot", "rating"):
+        for field in ("original_title", "year", "runtime_minutes", "plot", "rating", "date_added"):
             if field in overrides:
                 values[field] = overrides[field]
         values["search_text"] = fold(search_text + " " + " ".join(

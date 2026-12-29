@@ -106,6 +106,10 @@ class MediaMetadataInput(StrictModel):
     country: str | None = Field(default=None, max_length=300)
     studios: list[str] | None = Field(default=None, max_length=100)
     notes: str | None = Field(default=None, max_length=5000)
+    # ISO-8601 timestamps set by hand: date added overrides the source date,
+    # date modified replaces the last-change stamp (it may move backwards).
+    date_added: str | None = Field(default=None, max_length=40)
+    date_modified: str | None = Field(default=None, max_length=40)
     poster_jpeg: str | None = Field(default=None, max_length=1400000)
 
 

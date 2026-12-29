@@ -120,3 +120,21 @@ def test_new_source_and_episode_personal_change_only(store):
         Record("disc", "tvshow", "Series", identifiers={"imdb": "tt7654999"})
     ])
     assert store.detail(ids["Series"])["date_modified"] > baseline
+
+
+def test_manual_dates_survive_reimport_and_may_move_backwards(client, admin):
+    store = client.app.state.store
+    source_id, records, ids = seed(store)
+    response = client.patch(
+        f"/api/v1/media/{ids['Alpha']}/metadata", headers=admin,
+        json={"date_added": "2015-03-04T05:06:07Z", "date_modified": "2016-01-02T03:04:05Z"},
+    )
+    assert response.status_code == 200
+    detail = store.detail(ids["Alpha"])
+    assert detail["date_added"] == "2015-03-04T05:06:07+00:00"
+    assert detail["date_modified"] == "2016-01-02T03:04:05+00:00"
+    store.apply_snapshot(source_id, records)
+    assert store.detail(ids["Alpha"])["date_added"] == "2015-03-04T05:06:07+00:00"
+    invalid = client.patch(f"/api/v1/media/{ids['Alpha']}/metadata", headers=admin,
+                           json={"date_added": "not a date"})
+    assert invalid.status_code == 422
