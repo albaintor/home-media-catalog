@@ -2057,6 +2057,32 @@ class Store:
             self._rebuild(conn, row["work_id"])
             return {"id": row["work_id"], "item_id": external_key.lower()}
 
+    def set_streaming_edition_services(self, external_key: str, services: list[str]) -> bool:
+        """Replace the providers of a heart-created Streaming edition.
+
+        Only editions carrying the streaming_reference marker are touched;
+        physical, Kodi and CLZ editions keep their metadata.
+        """
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT id,work_id,payload FROM records WHERE source_id='internal' AND external_key=?",
+                (external_key.lower(),),
+            ).fetchone()
+            if row is None:
+                return False
+            payload = json.loads(row["payload"])
+            metadata = dict(payload.get("metadata") or {})
+            if not metadata.get("streaming_reference") or \
+                    metadata.get("streaming_services") == services:
+                return False
+            metadata["streaming_services"] = services
+            payload["metadata"] = metadata
+            conn.execute("UPDATE records SET payload=? WHERE id=?",
+                         (encode(payload), row["id"]))
+            self._rebuild(conn, row["work_id"])
+            return True
+
     def delete_internal_media(self, external_key: str) -> None:
         """Remove one internal edition, preserving external editions.
 

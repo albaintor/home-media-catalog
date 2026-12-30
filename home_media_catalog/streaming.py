@@ -747,12 +747,21 @@ def _reconcile_streaming_catalogue(store: Any, rows: list[dict[str, Any]]) -> in
     if not wanted:
         return deleted
     with store.connect() as db:
-        known = {row["external_key"] for row in db.execute(
-            "SELECT external_key FROM records WHERE source_id='internal'"
+        known = {row["external_key"]: row["services"] for row in db.execute(
+            "SELECT external_key, json_extract(payload, '$.metadata.streaming_services') "
+            "AS services FROM records WHERE source_id='internal'"
         )}
     created = 0
     for data in wanted:
         if data["id"] in known:
+            # The timestamped journal is authoritative for provider badges:
+            # apply corrected (e.g. narrowed) services to the existing edition.
+            current = json.loads(known[data["id"]]) if known[data["id"]] else []
+            if data["streaming_services"] and \
+                    sorted(current) != sorted(data["streaming_services"]) and \
+                    store.set_streaming_edition_services(
+                        data["id"], data["streaming_services"]):
+                created += 1
             continue
         store.save_internal_media(data)
         created += 1

@@ -1102,3 +1102,34 @@ def test_device_episode_overrides_reconcile_without_tmdb_inventory(tmp_path):
     assert by_number == {1: "watched", 2: "unwatched"}
     assert store.seasons(sid)[0]["watched_count"] == 1
     assert _reconcile_watch_progress(store, merged) == 0
+
+
+def test_streaming_journal_narrows_existing_edition_services(tmp_path):
+    """A corrected journal entry replaces the heart-created edition's providers."""
+    from home_media_catalog.streaming import (
+        _reconcile_streaming_catalogue,
+        _streaming_edition_uuid,
+    )
+
+    store = Store(tmp_path / "narrow-services.sqlite")
+    store.initialize()
+    payload = {"status": "saved", "kind": "tv", "tmdb_id": "66732",
+               "title": "Stranger Things",
+               "services": "apple_tv_plus,disney_plus,netflix"}
+    first = StreamingStateRow(
+        key="item:tv:66732", payload=payload,
+        modified_at=datetime(2026, 12, 1, tzinfo=UTC).isoformat(),
+    )
+    assert _reconcile_streaming_catalogue(store, _merge(store, [first])) == 1
+    corrected = StreamingStateRow(
+        key="item:tv:66732", payload={**payload, "services": "netflix"},
+        modified_at=datetime(2026, 12, 30, tzinfo=UTC).isoformat(),
+    )
+    merged = _merge(store, [corrected])
+    assert _reconcile_streaming_catalogue(store, merged) == 1
+    work = store.media(kind="tvshow", limit=10)["items"][0]
+    assert work["streaming_services"] == ["netflix"]
+    edition_id = _streaming_edition_uuid("item:tv:66732")
+    assert store.set_streaming_edition_services(edition_id, ["netflix"]) is False
+    # Idempotent once the edition matches the journal.
+    assert _reconcile_streaming_catalogue(store, merged) == 0
