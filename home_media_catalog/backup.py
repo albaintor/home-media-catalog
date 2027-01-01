@@ -36,6 +36,7 @@ OPTIONAL_CATALOGUE_TABLES = (
     "work_person_roles",
     "streaming_state",
     "favorites",
+    "liked_people",
 )
 
 # Music tables (added later). Older backups without them remain importable.
@@ -144,6 +145,7 @@ def import_backup(store, document: object) -> tuple[list[str], list[str]]:
         try:
             for table in (
                 "favorites",
+                "liked_people",
                 "streaming_state",
                 "music_tracks_fts",
                 "music_albums_fts",

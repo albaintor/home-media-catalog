@@ -26,7 +26,8 @@ force the app to show an update-required screen before reading the catalogue.
 # Model 24: manual date added / date modified in PATCH /media/{id}/metadata.
 # Model 25: physical edition audio layouts are accepted and persisted in
 # edition_details.audio_layouts alongside the per-track channel values.
-DATA_MODEL_VERSION = 25
+# Model 26: liked people (GET/POST /people/likes), synchronized with iOS.
+DATA_MODEL_VERSION = 26
 
 # Contract 2 requires the bounded rich-detail batch endpoint used by iOS.
 # Keep contract 1 available for older installed app versions.

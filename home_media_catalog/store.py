@@ -203,6 +203,13 @@ CREATE TABLE IF NOT EXISTS favorites (
  position INTEGER NOT NULL DEFAULT 0,
  PRIMARY KEY(kind,item_id)
 );
+-- People (cast and crew) liked by the user. The key is "tmdb:<id>",
+-- "imdb:<id>" or "name:<folded name>"; name and portrait are kept so the
+-- liked people grid resolves without any catalogue work.
+CREATE TABLE IF NOT EXISTS liked_people (
+ person_key TEXT PRIMARY KEY, name TEXT NOT NULL,
+ tmdb_id TEXT, imdb_id TEXT, thumbnail TEXT, added_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS writeback_audit (
  id TEXT PRIMARY KEY, work_id TEXT REFERENCES works(id) ON DELETE SET NULL,
  source_id TEXT REFERENCES sources(id) ON DELETE SET NULL,
@@ -5166,6 +5173,41 @@ class Store:
                 conn.execute(
                     "DELETE FROM favorites WHERE kind=? AND item_id=?", (kind, item_id)
                 )
+
+    def liked_people(self) -> list[dict[str, str | None]]:
+        with self.connect() as conn:
+            return [
+                {
+                    "key": row["person_key"], "name": row["name"],
+                    "tmdb_id": row["tmdb_id"], "imdb_id": row["imdb_id"],
+                    "thumbnail": row["thumbnail"], "added_at": row["added_at"],
+                }
+                for row in conn.execute(
+                    "SELECT person_key,name,tmdb_id,imdb_id,thumbnail,added_at "
+                    "FROM liked_people ORDER BY added_at DESC,person_key"
+                )
+            ]
+
+    def set_liked_person(
+        self, key: str, *, name: str, tmdb_id: str | None = None,
+        imdb_id: str | None = None, thumbnail: str | None = None, liked: bool = True,
+    ) -> None:
+        """Idempotent: replaying a journaled device like never fails or duplicates."""
+        with self.connect() as conn:
+            if liked:
+                # Keep the original like date; refresh the display metadata.
+                conn.execute(
+                    "INSERT INTO liked_people(person_key,name,tmdb_id,imdb_id,thumbnail,added_at) "
+                    "VALUES(?,?,?,?,?,?) ON CONFLICT(person_key) DO UPDATE SET "
+                    "name=excluded.name,tmdb_id=COALESCE(excluded.tmdb_id,tmdb_id),"
+                    "imdb_id=COALESCE(excluded.imdb_id,imdb_id),"
+                    "thumbnail=COALESCE(excluded.thumbnail,thumbnail)",
+                    (key, name, tmdb_id, imdb_id, thumbnail,
+                     modification_time() if client_modified_at.get()
+                     else datetime.now(UTC).isoformat(timespec="microseconds")),
+                )
+            else:
+                conn.execute("DELETE FROM liked_people WHERE person_key=?", (key,))
 
     def order_favorites(self, items: list[tuple[str, str]]) -> None:
         """Apply a device order; favorites it omits keep their relative order after it."""

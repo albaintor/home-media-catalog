@@ -642,6 +642,26 @@ class FavoriteView(BaseModel):
     added_at: str
 
 
+class LikedPersonInput(StrictModel):
+    """Idempotent like toggle of a cast or crew member."""
+
+    key: str = Field(min_length=1, max_length=300)
+    name: str = Field(min_length=1, max_length=300)
+    tmdb_id: str | None = Field(default=None, max_length=30)
+    imdb_id: str | None = Field(default=None, max_length=30)
+    thumbnail: str | None = Field(default=None, max_length=1000)
+    liked: bool = True
+
+
+class LikedPersonView(BaseModel):
+    key: str
+    name: str
+    tmdb_id: str | None = None
+    imdb_id: str | None = None
+    thumbnail: str | None = None
+    added_at: str
+
+
 class ListView(BaseModel):
     id: str
     thumbnail: str | None = None

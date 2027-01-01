@@ -102,6 +102,8 @@ from .models import (
     FavoriteInput,
     FavoriteOrderInput,
     FavoriteView,
+    LikedPersonInput,
+    LikedPersonView,
     InternalEditionUpdate,
     InternalMediaInput,
     JobView,
@@ -4125,6 +4127,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     def order_favorites(data: FavoriteOrderInput):
         store.order_favorites([(item.kind, item.id) for item in data.items])
+
+    @app.get(
+        API + "/people/likes",
+        response_model=list[LikedPersonView],
+        tags=["Favorites"],
+        dependencies=[Depends(authenticated)],
+    )
+    def liked_people():
+        return store.liked_people()
+
+    @app.post(
+        API + "/people/likes",
+        status_code=204,
+        tags=["Favorites"],
+        dependencies=[Depends(writable)],
+    )
+    def change_liked_person(data: LikedPersonInput):
+        store.set_liked_person(
+            data.key, name=data.name, tmdb_id=data.tmdb_id, imdb_id=data.imdb_id,
+            thumbnail=data.thumbnail, liked=data.liked,
+        )
 
     @app.get(
         API + "/lists",
