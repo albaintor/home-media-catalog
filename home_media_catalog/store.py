@@ -1905,6 +1905,14 @@ class Store:
                     clean.append(item)
             if clean:
                 result[key] = clean
+        layouts = details.get("audio_layouts") or []
+        if isinstance(layouts, list):
+            result["audio_layouts"] = list(dict.fromkeys(
+                value.strip()[:32] for value in layouts[:32]
+                if isinstance(value, str) and value.strip()
+            ))
+            if not result["audio_layouts"]:
+                result.pop("audio_layouts")
         subtitles = details.get("subtitles") or []
         if isinstance(subtitles, list):
             result["subtitles"] = list(dict.fromkeys(x.strip()[:100] for x in subtitles[:128]

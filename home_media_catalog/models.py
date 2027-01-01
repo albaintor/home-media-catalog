@@ -146,6 +146,10 @@ class ManualInternalMetadata(StrictModel):
 class PhysicalEditionDetails(StrictModel):
     """Edition-level facts, never personal or work-level metadata."""
     audio_streams: list[dict[str, str]] = Field(default_factory=list, max_length=128)
+    # Distinct speaker layouts (for example 5.1, 7.1 or 7.1.4) are kept as a
+    # separate indexed field so clients can display them without re-parsing
+    # the audio stream labels.
+    audio_layouts: list[str] = Field(default_factory=list, max_length=32)
     video_streams: list[dict[str, str]] = Field(default_factory=list, max_length=128)
     subtitles: list[str] = Field(default_factory=list, max_length=128)
     region: str | None = Field(default=None, max_length=80)

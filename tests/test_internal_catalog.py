@@ -197,6 +197,29 @@ def test_internal_rest_api_authorization_and_idempotency(client, admin):
     assert client.get("/api/v1/media?source_type=internal", headers=admin).json()["total"] == 0
 
 
+def test_internal_edition_details_accept_and_persist_audio_layouts(client, admin):
+    payload = entry(edition_details={
+        "audio_streams": [
+            {"language": "English", "codec": "Dolby Atmos", "channels": "7.1.4"},
+            {"language": "French", "codec": "Dolby Digital+", "channels": "7.1"},
+        ],
+        "audio_layouts": ["7.1.4", "7.1", "7.1.4"],
+        "subtitles": ["French", "English (SDH)"],
+    })
+    response = client.post("/api/v1/internal/items", headers=admin, json=payload)
+    assert response.status_code == 201, response.text
+
+    detail = client.get("/api/v1/media/" + response.json()["id"], headers=admin)
+    assert detail.status_code == 200, detail.text
+    metadata = next(
+        edition["metadata"] for edition in detail.json()["editions"]
+        if edition["source_type"] == "internal"
+    )
+    assert metadata["audio_layouts"] == ["7.1.4", "7.1"]
+    assert metadata["audio_streams"][0]["channels"] == "7.1.4"
+    assert metadata["subtitles"] == ["French", "English (SDH)"]
+
+
 def test_internal_create_and_delete_with_ai_indexing_enabled(client, admin, tmp_path, monkeypatch):
     """AI's create_task must run on the ASGI loop, not the sync route worker."""
     AIConfiguration(tmp_path).update(AISettingsInput(api_key="fake-unit-test-key"))
